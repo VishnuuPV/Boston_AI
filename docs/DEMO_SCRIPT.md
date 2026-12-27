@@ -20,8 +20,8 @@ Say every number off the screen; never from memory. If a screen says "not measur
 
 ---
 
-### 0:00 Problem and constraint (System design, section 1)
-- Click: **System design**. It opens on section 1, **Why this design**.
+### 0:00 Problem and constraint (System design, Why this design)
+- Click: **System design**. It opens on **Why this design**.
 - Say: "Four warehouse cameras, one laptop, no GPU server. A vision-language model can describe a scene, but on
   this hardware one call takes seconds, so it cannot look at every frame. The design question is which events get
   the model's time."
@@ -59,10 +59,10 @@ Say every number off the screen; never from memory. If a screen says "not measur
 - Click **What happened on camera 7?** Point at the answer saying no row matches, and the chip **no model called**. Say: "There is no camera 7.
   It answers from the database or says there is nothing; it does not guess."
 
-### 3:30 How the two loops work (System design, sections 2 and 10)
-- Click: **2 The two loops**. Press **Play** to replay the recorded messages. Say: "The fast loop detects, tracks and applies the rules; the slow loop spends the model
+### 3:30 How the two loops work (System design, The two loops and Follow one event)
+- Click: **The two loops**. Press **Play** to replay the recorded messages. Say: "The fast loop detects, tracks and applies the rules; the slow loop spends the model
   only on events the Router picks. The slow loop never holds up the fast one."
-- Click: **10 Follow one event**. Step through one event from detection to Trigger, Router, Reasoner, Verifier and
+- Click: **Follow one event**. Step through one event from detection to Trigger, Router, Reasoner, Verifier and
   Memory, with the time since the previous hop from the stored trace rows. Say that a hop's time includes any wait in a queue.
 
 ### 4:30 Evaluation (Evaluation)

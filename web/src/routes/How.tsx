@@ -55,7 +55,6 @@ const SECTIONS: Section[] = [
     detail: "Each step shows the measured time between hops and the stored message behind it." },
 ];
 const STATIONS = Object.fromEntries(SECTIONS.flatMap((s) => (s.stations ?? []).map((a) => [a, s]))) as Record<AgentId, Section>;
-const NUMBERS = Object.fromEntries(Object.entries(STATIONS).map(([a, s]) => [a, s.n])) as Record<AgentId, number>;
 
 export default function HowScreen() {
   const { api } = useRun();
@@ -71,11 +70,11 @@ export default function HowScreen() {
     <>
       <Hero title={cur.title} info={cur} loop={cur.loop} aside={<span className="where">Section {cur.n} of {SECTIONS.length}</span>}>{cur.line}</Hero>
       <nav aria-label="Sections">
-        <LineMap label="The six agents; each opens its section" on={cur.stations} numbers={NUMBERS} href={(a) => `/how/${STATIONS[a].slug}`} />
-        <ol className="sections">
+        <LineMap label="The six agents; each opens its section" on={cur.stations} compact href={(a) => `/how/${STATIONS[a].slug}`} />
+        <ul className="sections">
           {SECTIONS.filter((s) => !s.stations).map((s) => (
-            <li key={s.slug}><Link to={`/how/${s.slug}`} viewTransition className={s === cur ? "on" : ""} aria-current={s === cur ? "page" : undefined}><b>{s.n}</b>{s.short}</Link></li>))}
-        </ol>
+            <li key={s.slug}><Link to={`/how/${s.slug}`} viewTransition className={s === cur ? "on" : ""} aria-current={s === cur ? "page" : undefined}>{s.short}</Link></li>))}
+        </ul>
       </nav>
       {how.error ? <ErrorPanel error={how.error} /> : !how.data ? <Loading what="Loading the recorded run" /> : <>
         {cur.slug === "why" && <Why how={how.data} />}
@@ -90,8 +89,8 @@ export default function HowScreen() {
         {cur.slug === "follow" && <Follow how={how.data} />}
       </>}
       <nav className="headline section" aria-label="Next and previous section">
-        {prev ? <Link className="btn" to={`/how/${prev.slug}`} viewTransition><Icon name="left" />{prev.n} {prev.title}</Link> : <span />}
-        {next ? <Link className="btn primary" to={`/how/${next.slug}`} viewTransition>{next.n} {next.title}<Icon name="right" /></Link> : <span />}
+        {prev ? <Link className="btn" to={`/how/${prev.slug}`} viewTransition><Icon name="left" />{prev.title}</Link> : <span />}
+        {next ? <Link className="btn primary" to={`/how/${next.slug}`} viewTransition>{next.title}<Icon name="right" /></Link> : <span />}
       </nav>
     </>
   );

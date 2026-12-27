@@ -44,6 +44,9 @@ removed, and pages a teacher can follow without losing the technical depth. Deci
 `Info({ e: Explain, children? })`, `Pop({ className, label?, name?, trigger, children })`, `LineMap`, `Tour({ onEnd })`,
 `tourStops(t: number | null): Stop[]`, `glide(el, box)`, `db.frames_available(camera_ids)` (one argument fewer).
 
+- **Section numbers removed** from System design's map, list and Previous/Next buttons (owner, 2026-12-27): one sequence split over
+  two places read as gaps (1, 2, 8, 9, 10). "Section n of 10" stays. The top bar's focus outline no longer cuts into the text.
+
 ### Dead code removed (each one searched for in code, tests, docs and config first)
 `reports.machines`, `how.SKIP_FIRST`, `orchestrator._last_trigger_state`, `VideoEvidenceStore.frames_loaded`,
 `TrackLife.frames_seen`, the unused argument of `db.frames_available`, `app.state.started`; in `web/`: `SectionTitle`, `sec`,
