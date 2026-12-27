@@ -6,7 +6,7 @@ import type { Num } from "../lib/api";
 
 const W0 = 760;
 
-/** Width of the chart's box in CSS pixels, so 12 px text stays 12 px at any card width. */
+/** Width of the chart's box in CSS pixels, so text keeps its size at any width. */
 export function useWidth(): [React.RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(W0);
@@ -48,7 +48,7 @@ export function Bars({ categories, series, height = 300, yLabel, unit = "", whis
   whiskers?: Num[][]; // optional per-series upper value (e.g. p99) drawn as a whisker
 }) {
   const [box, W] = useWidth();
-  const m = { l: 56, r: 12, t: 30, b: 44 };
+  const m = { l: 56, r: 12, t: 34, b: 44 };
   const iw = W - m.l - m.r, ih = height - m.t - m.b;
   const all = series.flatMap((s, i) => s.values.map((v, j) => Math.max(v ?? 0, whiskers?.[i]?.[j] ?? 0)));
   const ticks = niceTicks(Math.max(1, ...all) * 1.15);
@@ -68,10 +68,10 @@ export function Bars({ categories, series, height = 300, yLabel, unit = "", whis
             {series.map((s, si) => {
               const v = s.values[ci], x = x0 + si * bw, wv = whiskers?.[si]?.[ci];
               if (v === null || v === undefined)
-                return <text key={s.name} x={x + bw / 2} y={m.t + ih - 6} textAnchor="middle" style={{ fontStyle: "italic", fill: "var(--nm)", fontSize: 11 }}>n/m</text>;
+                return <text key={s.name} x={x + bw / 2} y={m.t + ih - 6} textAnchor="middle" style={{ fill: "var(--nm)" }}>n/m</text>;
               return (
                 <g key={s.name}>
-                  <rect x={x + 2} y={y(v)} width={bw - 4} height={Math.max(0, m.t + ih - y(v))} rx={6} fill={s.color} />
+                  <rect x={x + 2} y={y(v)} width={bw - 4} height={Math.max(0, m.t + ih - y(v))} fill={s.color} />
                   {wv !== null && wv !== undefined && wv > v && <>
                     <line x1={x + bw / 2} x2={x + bw / 2} y1={y(v)} y2={y(wv)} stroke="var(--muted)" strokeWidth={1.5} />
                     <line x1={x + bw / 2 - 7} x2={x + bw / 2 + 7} y1={y(wv)} y2={y(wv)} stroke="var(--muted)" strokeWidth={1.5} />
@@ -80,7 +80,8 @@ export function Bars({ categories, series, height = 300, yLabel, unit = "", whis
                 </g>
               );
             })}
-            <text x={m.l + ci * band + band / 2} y={height - 18} textAnchor="middle" style={{ fill: "var(--text)" }}>{c}</text>
+            {(c.length * 7.5 > band ? c.split(/ (.*)/, 2) : [c]).map((line, k) => ( // a label wider than its band breaks at its first space
+              <text key={k} x={m.l + ci * band + band / 2} y={height - 24 + k * 16} textAnchor="middle" style={{ fill: "var(--text)" }}>{line}</text>))}
           </g>
         );
       })}
@@ -94,7 +95,8 @@ export function HBars({ items, log = false, unit = "", height }: {
   items: { label: string; value: Num; color?: string; note?: string }[]; log?: boolean; unit?: string; height?: number;
 }) {
   const [box, W] = useWidth();
-  const row = 38, m = { l: 260, r: 110, t: 8, b: 26 };
+  const narrow = W < 560; // a narrow chart puts each label above its bar
+  const row = narrow ? 58 : 38, top = narrow ? 20 : 0, m = { l: narrow ? 6 : 260, r: items.some((i) => i.note) ? 150 : 110, t: 8, b: 26 };
   const h = height ?? m.t + m.b + row * items.length;
   const iw = W - m.l - m.r;
   const vals = items.map((i) => i.value).filter((v): v is number => v !== null && v > 0);
@@ -110,10 +112,10 @@ export function HBars({ items, log = false, unit = "", height }: {
         const yy = m.t + i * row;
         return (
           <g key={it.label + i}>
-            <text x={m.l - 12} y={yy + row / 2 + 4} textAnchor="end" style={{ fill: "var(--text)", fontSize: 13 }}>{it.label}</text>
-            {it.value === null ? <text x={m.l + 6} y={yy + row / 2 + 4} style={{ fontStyle: "italic", fill: "var(--nm)" }}>not measured</text> : <>
-              <rect x={m.l} y={yy + 7} width={Math.max(3, x(it.value) - m.l)} height={row - 14} rx={6} fill={it.color ?? "var(--series-1)"} />
-              <text className="label" x={x(it.value) + 8} y={yy + row / 2 + 4}>{fmtTick(it.value)}{unit}{it.note ? ` ${it.note}` : ""}</text>
+            <text x={narrow ? m.l : m.l - 12} y={narrow ? yy + 16 : yy + row / 2 + 4} textAnchor={narrow ? "start" : "end"} style={{ fill: "var(--text)" }}>{it.label}</text>
+            {it.value === null ? <text x={m.l + 6} y={yy + (row + top) / 2 + 4} style={{ fill: "var(--nm)" }}>not measured</text> : <>
+              <rect x={m.l} y={yy + top + 7} width={Math.max(3, x(it.value) - m.l)} height={row - top - 14} fill={it.color ?? "var(--series-1)"} />
+              <text className="label" x={x(it.value) + 8} y={yy + (row + top) / 2 + 4}>{fmtTick(it.value)}{unit}{it.note ? ` ${it.note}` : ""}</text>
             </>}
           </g>
         );
@@ -144,7 +146,7 @@ export function Swimlane<E extends { event_id: string; camera: string; type: str
         {ticks.map((t) => <text key={t} x={x(t)} y={h - 14} textAnchor="middle">{t}s</text>)}
         {lanes.map((ln, i) => (
           <g key={ln}>
-            <rect x={m.l} y={m.t + i * lane + 6} width={iw} height={lane - 12} rx={10} fill="var(--surface-2)" />
+            <rect x={m.l} y={m.t + i * lane + 6} width={iw} height={lane - 12} fill="var(--surface-2)" />
             <text x={m.l - 12} y={m.t + i * lane + lane / 2 + 4} textAnchor="end" style={{ fill: "var(--text)", fontFamily: "var(--mono)" }}>{ln.replace("Camera_", "cam ")}</text>
           </g>
         ))}
@@ -155,15 +157,15 @@ export function Swimlane<E extends { event_id: string; camera: string; type: str
             <g key={e.event_id} style={{ cursor: onPick ? "pointer" : undefined }} onClick={() => onPick?.(e)}
                onMouseEnter={() => setHover(e)} onMouseLeave={() => setHover(null)} tabIndex={onPick ? 0 : -1}
                onKeyDown={(k) => k.key === "Enter" && onPick?.(e)} aria-label={`${e.type} on ${e.camera} at ${e.t_start.toFixed(1)} s`}>
-              <rect x={x(e.t_start)} y={cy - 2} width={Math.max(2, x(e.t_end) - x(e.t_start))} height={4} rx={2} fill={c} opacity={0.35} />
+              <rect x={x(e.t_start)} y={cy - 2} width={Math.max(2, x(e.t_end) - x(e.t_start))} height={4} fill={c} opacity={0.35} />
               {d ? <path d={d} transform={`translate(${x(e.t_start)},${cy})`} fill={e.type === "zone_exit" ? "none" : c} stroke={c} strokeWidth={2} />
                  : <circle cx={x(e.t_start)} cy={cy} r={6} fill={c} />}
             </g>
           );
         })}
       </svg>
-      {hover && <div className="chip mono" style={{ position: "absolute", right: 0, top: -6 }}>
-        {hover.type.replace("object_", "")} · {hover.camera.replace("Camera_", "cam ")} · {hover.t_start.toFixed(1)} s</div>}
+      {hover && <div className="hover-note">
+        {hover.type.replace("object_", "")}, {hover.camera.replace("Camera_", "cam ")}, {hover.t_start.toFixed(1)} s</div>}
     </div>
   );
 }
@@ -191,19 +193,19 @@ export function BoxPlot({ groups, height = 320, yLabel, unit = "" }: {
       {yLabel && <text className="title" x={m.l} y={12}>{yLabel}</text>}
       {groups.map((g, i) => {
         const s = [...g.values].sort((a, b) => a - b), cx = m.l + band * i + band / 2, bw = Math.min(70, band * 0.42);
-        if (!s.length) return <text key={g.label} x={cx} y={m.t + ih - 8} textAnchor="middle" style={{ fontStyle: "italic", fill: "var(--nm)" }}>not measured</text>;
+        if (!s.length) return <text key={g.label} x={cx} y={m.t + ih - 8} textAnchor="middle" style={{ fill: "var(--nm)" }}>not measured</text>;
         const q1 = quantile(s, 0.25), q2 = quantile(s, 0.5), q3 = quantile(s, 0.75);
         return (
           <g key={g.label}>
             <line x1={cx} x2={cx} y1={y(s[0])} y2={y(s[s.length - 1])} stroke={g.color} strokeWidth={1.5} />
-            <rect x={cx - bw / 2} y={y(q3)} width={bw} height={Math.max(2, y(q1) - y(q3))} rx={8} fill={g.color} fillOpacity={0.18} stroke={g.color} strokeWidth={2} />
+            <rect x={cx - bw / 2} y={y(q3)} width={bw} height={Math.max(2, y(q1) - y(q3))} fill={g.color} fillOpacity={0.18} stroke={g.color} strokeWidth={2} />
             <line x1={cx - bw / 2} x2={cx + bw / 2} y1={y(q2)} y2={y(q2)} stroke={g.color} strokeWidth={3} />
             {s.map((v, k) => <circle key={k} cx={cx + bw * 0.75 + ((k * 37) % 23) - 11} cy={y(v)} r={3.5} fill={g.color} opacity={0.85} />)}
             <text className="label" x={cx} y={y(s[s.length - 1]) - 8} textAnchor="middle">p50 {fmtTick(q2)}{unit}</text>
-            {(() => { const [a, ...rest] = g.label.split(" · "); const first = rest.length > 1 ? `${a} · ${rest[0]}` : a, second = rest.length > 1 ? rest.slice(1).join(" · ") : rest.join(" · ");
+            {(() => { const [a, ...rest] = g.label.split(", "); const first = rest.length > 1 ? `${a}, ${rest[0]}` : a, second = rest.length > 1 ? rest.slice(1).join(", ") : rest.join(", ");
               return <>
                 <text x={cx} y={height - 46} textAnchor="middle" style={{ fill: "var(--text)" }}>{first}</text>
-                {second && <text x={cx} y={height - 28} textAnchor="middle" style={{ fontFamily: "JetBrains Mono", fontSize: 11 }}>{second}</text>}
+                {second && <text x={cx} y={height - 28} textAnchor="middle" style={{ fontFamily: "var(--mono)", fontSize: 12 }}>{second}</text>}
               </>; })()}
             <text x={cx} y={height - 10} textAnchor="middle">n = {s.length}</text>
           </g>
@@ -215,7 +217,7 @@ export function BoxPlot({ groups, height = 320, yLabel, unit = "" }: {
 
 // ------------------------------------------------------------------------------------------ step lines (log y)
 export function StepLines({ series, height = 280, xLabel, yLabel, linear = false }: {
-  series: { name: string; color: string; points: [number, number][] }[]; height?: number; xLabel: string; yLabel: string;
+  series: { name: string; color: string; points: [number, number][]; dash?: string }[]; height?: number; xLabel: string; yLabel: string;
   linear?: boolean; // counts that start at 0 read better on a linear axis; the default stays log
 }) {
   const [box, W] = useWidth();
@@ -227,25 +229,25 @@ export function StepLines({ series, height = 280, xLabel, yLabel, linear = false
   const lt = niceTicks(Math.max(1, ...ys) * 1.15), lmax = lt[lt.length - 1];
   const y = (v: number) => linear ? m.t + ih - (v / lmax) * ih : m.t + ih - (Math.log10(Math.max(1, v)) / hi) * ih;
   const yt = linear ? lt : Array.from({ length: hi + 1 }, (_, i) => 10 ** i);
-  const xt = niceTicks(xmax, 6);
+  const xt = niceTicks(xmax, 6).filter((t) => t <= xmax);
   return (
     <div ref={box}><svg className="chart" viewBox={`0 0 ${W} ${height}`} role="img" aria-label={yLabel}>
       <g className="grid">{yt.map((v) => <line key={v} x1={m.l} x2={W - m.r} y1={y(v)} y2={y(v)} />)}</g>
       {yt.map((v) => <text key={v} x={m.l - 8} y={y(v) + 4} textAnchor="end">{fmtTick(v)}</text>)}
-      {xt.map((t) => <text key={t} x={x(t)} y={height - 18} textAnchor="middle">{t}</text>)}
+      {xt.map((t) => <text key={t} x={x(t)} y={height - 18} textAnchor={x(t) > W - 24 ? "end" : "middle"}>{t}</text>)}
       <text className="title" x={m.l} y={12}>{yLabel}</text>
       <text className="title" x={W - m.r} y={height - 2} textAnchor="end">{xLabel}</text>
       {series.map((s) => {
         if (!s.points.length) return null;
         let d = `M${x(s.points[0][0])},${y(s.points[0][1])}`;
         for (const [a, b] of s.points.slice(1)) d += ` H${x(a)} V${y(b)}`;
-        return <path key={s.name} d={d} fill="none" stroke={s.color} strokeWidth={2.5} />;
+        return <path key={s.name} d={d} fill="none" stroke={s.color} strokeWidth={3} strokeDasharray={s.dash} />;
       })}
       {(() => { // end labels, pushed apart so equal-ish values do not overprint
         const ends = series.filter((s) => s.points.length).map((s) => ({ s, v: s.points[s.points.length - 1][1], yy: y(s.points[s.points.length - 1][1]) - 6 }))
           .sort((a, b) => a.yy - b.yy);
-        for (let k = 1; k < ends.length; k++) ends[k].yy = Math.max(ends[k].yy, ends[k - 1].yy + 15);
-        return ends.map((e) => <text key={e.s.name} className="label" x={W - m.r} y={e.yy} textAnchor="end" style={{ fill: e.s.color }}>{e.v}</text>);
+        for (let k = 1; k < ends.length; k++) ends[k].yy = Math.max(ends[k].yy, ends[k - 1].yy + 18);
+        return ends.map((e) => <text key={e.s.name} className="label" x={W - m.r} y={e.yy} textAnchor="end" style={{ fill: e.s.color }}>{e.s.name} {e.v.toLocaleString("en-US")}</text>);
       })()}
     </svg></div>
   );
@@ -275,7 +277,7 @@ export function SiteMap({ data, now, layers = ALL_LAYERS, children }: {
   const X = (v: number) => ox + (v - bb.x0) * s, Y = (v: number) => H - (oy + (v - bb.y0) * s); // y up
   return (
     <div ref={box}><svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="site map: cameras, ground tracks, tentative incident links">
-      <polygon points={data.region.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")} fill="var(--accent)" fillOpacity={0.05} stroke="var(--line-strong)" strokeDasharray="4 6" />
+      <polygon points={data.region.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")} fill="var(--surface-2)" stroke="var(--line-strong)" strokeDasharray="4 6" />
       {layers.points && data.points.filter((p) => now === undefined || p.t_s <= now).map((p, i) => {
         const fresh = now !== undefined && now - p.t_s <= 3;
         return <circle key={i} cx={X(p.x)} cy={Y(p.y)} r={fresh ? 5 : 2.6} fill={p.label === "person" ? "var(--series-1)" : "var(--series-4)"} opacity={fresh ? 0.95 : 0.3} />;
@@ -287,9 +289,9 @@ export function SiteMap({ data, now, layers = ALL_LAYERS, children }: {
         const last = pts[pts.length - 1], active = now !== undefined && now - last[0] <= 1;
         return (
           <g key={g.gid} opacity={now === undefined || active ? 1 : 0.45}>
-            <polyline points={pts.map((p) => `${X(p[1])},${Y(p[2])}`).join(" ")} fill="none" stroke="var(--series-1)" strokeWidth={1.75} strokeLinejoin="round" />
+            <polyline points={pts.map((p) => `${X(p[1])},${Y(p[2])}`).join(" ")} fill="none" stroke="var(--series-1)" strokeWidth={3} strokeLinejoin="round" />
             <circle cx={X(last[1])} cy={Y(last[2])} r={4} fill="var(--series-1)" stroke="var(--surface)" strokeWidth={1.5} />
-            <text x={X(last[1]) + 7} y={Y(last[2]) - 7} style={{ fill: "var(--text)", fontFamily: "var(--mono)", fontWeight: 600, fontSize: 12 }}>{g.gid}</text>
+            <text x={X(last[1]) + 7} y={Y(last[2]) - 7} style={{ fill: "var(--text)", fontFamily: "var(--mono)", fontWeight: 800, fontSize: 14 }}>{g.gid}</text>
           </g>
         );
       })}
@@ -302,7 +304,7 @@ export function SiteMap({ data, now, layers = ALL_LAYERS, children }: {
           <g key={c.camera_id}>
             <line x1={X(c.x)} y1={Y(c.y)} x2={X(c.x + L * Math.cos(h))} y2={Y(c.y + L * Math.sin(h))} stroke="var(--text)" strokeWidth={2} />
             <rect x={X(c.x) - 7} y={Y(c.y) - 7} width={14} height={14} fill="var(--text)" />
-            <text x={X(c.x)} y={Y(c.y) - 14} textAnchor="middle" style={{ fill: "var(--text)", fontFamily: "var(--sans)", fontWeight: 600, fontSize: 12 }}>{c.camera_id.replace("Camera_", "Cam ")}</text>
+            <text x={X(c.x)} y={Y(c.y) - 14} textAnchor="middle" style={{ fill: "var(--text)", fontFamily: "var(--sans)", fontWeight: 800, fontSize: 14 }}>{c.camera_id.replace("Camera_", "Cam ")}</text>
           </g>
         );
       })}

@@ -1,22 +1,17 @@
-// Chapter 5 · Triage: where every candidate of the run went. A small flow chart from the stored routing decisions
+// Section 5, Triage: where every candidate of the run went. A small flow chart from the stored routing decisions
 // (first decision per event, then what happened to each one sent), the sends against the answers over wall time,
 // and the per-priority table from the run's routing log. Counts only.
 import { useMemo } from "react";
 import type { How } from "../lib/api";
-import { Legend, StepLines, useWidth } from "../charts/charts";
-import { Chip, Empty } from "../components/ui";
+import { StepLines, useWidth } from "../charts/charts";
+import { Info } from "../components/Info";
+import { CardHead, Chip, Empty } from "../components/ui";
+import { DESIGN } from "../lib/explain/design-events";
+import { UI } from "../lib/explain/ui";
+import { reasonText } from "../lib/format";
+import { useRun } from "../lib/run";
 
-
-const WORDS: Record<string, string> = {
-  sent_local: "sent to the local model", sent_cloud: "sent to the cloud model",
-  low_track_quality: "skipped: track too uncertain", coalesced: "skipped: same track just asked about",
-  stale: "skipped: too old to matter", no_backend: "skipped: no model available", no_decision: "no decision stored",
-  answered: "answered", reasoner_saturated: "refused: the model's queue was full",
-  evicted_lowest_priority: "pushed out by a more urgent request", failed: "the call failed", no_answer_stored: "no answer stored",
-  reasoning_unavailable: "the model was unavailable",
-};
-const word = (k: string) => WORDS[k] ?? k.replace(/_/g, " ");
-const COLOR = (k: string) => k === "answered" || k === "verified" ? "var(--verified)" : k.startsWith("sent_") ? "var(--series-1)"
+const COLOR = (k: string) => k === "answered" || k === "verified" ? "var(--verified)" : k.startsWith("sent_") ? "var(--slow)"
   : k === "reasoner_saturated" || k === "evicted_lowest_priority" || k === "failed" ? "var(--alert)" : "var(--faint)";
 
 interface Seg { key: string; n: number; color: string; parent?: string }
@@ -57,16 +52,16 @@ function Flow({ t }: { t: How["triage"] }) {
   }));
   return (
     <div ref={box}><svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Where every candidate went">
-      {["every candidate", "router's first decision", "after it was sent", "verifier"].map((l, i) =>
+      {["Every event candidate", "The Router's first decision", "After it was sent", "Verifier"].map((l, i) =>
         <text key={l} className="title" x={colX(i)} y={14}>{l}</text>)}
       {bands}
       {cols.flat().map((s) => {
         const L = layout.get(s.key)!;
         return (
           <g key={s.key}>
-            <rect x={L.x} y={L.y} width={bw} height={L.h} rx={5} fill={s.color} />
-            <text x={L.x + bw + 8} y={L.y + Math.min(L.h, 30) / 2 + 5} style={{ fill: "var(--text)", fontSize: 13 }}>
-              <tspan style={{ fontFamily: "var(--mono)", fontWeight: 700 }}>{s.n}</tspan> {s.key === "candidates" ? "candidates" : s.key === "verified" ? "verified" : word(s.key)}
+            <rect x={L.x} y={L.y} width={bw} height={L.h} fill={s.color} />
+            <text x={L.x + bw + 8} y={L.y + Math.min(L.h, 30) / 2 + 5} style={{ fill: "var(--text)" }}>
+              <tspan style={{ fontWeight: 800 }}>{s.n}</tspan> {s.key === "candidates" ? "candidates" : s.key === "verified" ? "verified" : reasonText(s.key)}
             </text>
           </g>
         );
@@ -76,45 +71,42 @@ function Flow({ t }: { t: How["triage"] }) {
 }
 
 export default function Triage({ how }: { how: How }) {
+  const { run } = useRun();
   const t = how.triage;
   if (!t.candidates) return <Empty title="No candidates">This run stored no event candidates.</Empty>;
   const a = t.arrival;
   const lastSent = a.sent[a.sent.length - 1], lastAns = a.answered[a.answered.length - 1];
   return (
-    <div className="grid gap-4">
-      <div className="card" data-reveal>
-        <div className="headline"><h2 className="m-0">Where every candidate went</h2><Chip kind="ok">MEASURED · {t.candidates} stored events</Chip></div>
+    <div className="grid">
+      <div className="card">
+        <CardHead title="Where every candidate went" info={DESIGN.flow}><Chip kind="ok">MEASURED</Chip></CardHead>
         <Flow t={t} />
-        <p className="source">First routing decision per event, then the later decision or answer for each one sent ({t.source}). The rules, in
-          order, are in agents/router_agent.py: too old, too uncertain a track, the same track just asked about, then which backend. The thresholds
-          are settings in config.py (router_*), not numbers chosen for this screen.</p>
+        {run?.recorded_answers && <p className="mt-3 mb-0">No model called: the answers in this run are replayed from a recording.</p>}
+        <p className="source">{t.candidates.toLocaleString("en-US")} stored events; {t.source}</p>
       </div>
       <div className="grid g2">
-        <div className="card" data-reveal>
-          <h2>Sent against answered</h2>
+        <div className="card">
+          <CardHead title="Sent against answered" info={DESIGN.arrival} />
           {lastSent ? <>
-            <StepLines linear xLabel="wall s since the first send" yLabel="events, cumulative" series={[
-              { name: "sent", color: "var(--series-1)", points: a.sent },
+            <StepLines linear xLabel="wall seconds since the first send" yLabel="events, cumulative" series={[
+              { name: "sent", color: "var(--slow)", points: a.sent },
               { name: "answered", color: "var(--verified)", points: a.answered },
               { name: "refused or pushed out", color: "var(--alert)", points: a.dropped },
             ]} />
-            <Legend items={[{ label: "sent to a model", color: "var(--series-1)" }, { label: "answered", color: "var(--verified)" }, { label: "refused or pushed out", color: "var(--alert)" }]} />
-            <p className="muted">The Router had sent {lastSent[1]} by {lastSent[0].toFixed(1)} s; the model had answered {lastAns ? `${lastAns[1]} by ${lastAns[0].toFixed(1)} s` : "none"}.
-              A queue that is full refuses the request instead of making the fast loop wait.</p>
+            <p className="mt-3 mb-0">The Router had sent {lastSent[1]} by {lastSent[0].toFixed(1)} s. {lastAns
+              ? `${lastAns[1]} had been answered by ${lastAns[0].toFixed(1)} s.` : "None was answered."}</p>
           </> : <p className="muted">Nothing was sent to a model in this run.</p>}
-          <p className="source">{a.clock}.</p>
+          <p className="source">{a.clock}</p>
         </div>
-        <div className="card" data-reveal>
-          <h2>By priority</h2>
+        <div className="card">
+          <CardHead title="By priority" info={DESIGN.byPriority} />
           {t.priority.length ? <div className="table-wrap"><table className="t">
-            <thead><tr><th>priority</th><th>sent</th><th>answered</th></tr></thead>
+            <thead><tr><th><Info e={UI.priority}>priority</Info></th><th className="num">sent</th><th className="num">answered</th></tr></thead>
             <tbody>{t.priority.map((p) => (
               <tr key={p.priority}><td><Chip kind={p.priority <= 1 ? "p1" : p.priority <= 3 ? "p3" : "p5"}>P{p.priority}</Chip></td>
                 <td className="num">{p.sent}</td><td className="num">{p.answered} of {p.sent}</td></tr>))}</tbody>
           </table></div> : <p className="muted">The run's routing log holds no sent request.</p>}
-          <p className="muted">Lower number = more urgent. When the queue is full, the most urgent requests keep their place and the least
-            urgent are refused or pushed out (the reasoning_requests channel's policy).</p>
-          <p className="source">Distinct events per priority in the run's routing log (run_artifacts.routing_log).</p>
+          <p className="source">run_artifacts.routing_log, distinct events per priority</p>
         </div>
       </div>
     </div>

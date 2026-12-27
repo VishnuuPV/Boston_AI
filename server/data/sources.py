@@ -8,6 +8,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from infrastructure.machine_condition import condition_text
+
 
 @dataclass(frozen=True)
 class Report:
@@ -24,9 +26,7 @@ class Report:
         c = self.data.get("condition")
         if not isinstance(c, dict):
             return "condition not recorded (run predates TESTING.md 4a)"
-        if c.get("controlled"):
-            return "controlled"
-        return f"uncontrolled ({', '.join(c.get('interfering') or [])} running)"
+        return condition_text(c)
 
     @property
     def suspend_ok(self) -> bool | None:

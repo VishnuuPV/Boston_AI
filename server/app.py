@@ -14,7 +14,6 @@ import contextlib
 import json
 import logging
 import math
-import time
 from collections import OrderedDict
 from dataclasses import asdict, is_dataclass
 from enum import Enum
@@ -444,22 +443,18 @@ class Api:
 
 
 def _score_detector(prov: dict) -> str | None:
-    """Weights file behind a score: predictions dir -> its recording -> that recording's meta.json (D-065). Recordings
-    made before the setting was stored came from yolo11n.pt. None when the chain is broken."""
+    """Weights file behind a score: predictions dir -> its recording -> that recording's meta.json (D-065). None when
+    the chain is broken."""
     from config import PROJECT_ROOT
+    from infrastructure.scenestate_store import recorded_weights_subpath
 
     pred = prov.get("predictions")
-    if not pred:
-        return None
-    meta = PROJECT_ROOT / pred / "meta.json"
-    if not meta.is_file():
+    meta = PROJECT_ROOT / pred / "meta.json" if pred else None
+    if meta is None or not meta.is_file():
         return None
     run = json.loads(meta.read_text(encoding="utf-8")).get("run")
-    rmeta = PROJECT_ROOT / run / "meta.json" if run else None
-    if rmeta is None or not rmeta.is_file():
-        return None
-    sub = (json.loads(rmeta.read_text(encoding="utf-8")).get("config") or {}).get("weights_subpath") or "weights/yolo11n.pt"
-    return Path(sub).name
+    sub = recorded_weights_subpath(PROJECT_ROOT / run) if run else None
+    return Path(sub).name if sub else None
 
 
 def _phraser_available(settings: Settings) -> bool:
@@ -551,5 +546,4 @@ def create_app(db_path: Path | None = None, web_dist: Path | None = None, launch
     app = Starlette(routes=routes, exception_handlers={HTTPException: http_error, Exception: any_error},
                     lifespan=lifespan)
     app.state.api = api
-    app.state.started = time.time()
     return app

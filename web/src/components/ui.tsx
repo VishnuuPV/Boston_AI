@@ -1,12 +1,37 @@
 import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { Num } from "../lib/api";
 import { fmt, frameUrl, NOT_MEASURED } from "../lib/format";
-import { slideIn } from "../lib/motion";
+import type { Loop } from "../lib/agents";
+import { UI } from "../lib/explain/ui";
+import { Icon } from "./Icon";
+import { Info, type Explain } from "./Info";
 
-type Kind = "" | "accent" | "ok" | "bad" | "warn" | "tentative" | "nm" | "mono" | "p1" | "p3" | "p5";
+type Kind = "" | "accent" | "ok" | "bad" | "warn" | "tentative" | "nm" | "mono" | "p1" | "p3" | "p5" | "fast" | "slow";
 
-export function Chip({ children, kind = "", title }: { children: ReactNode; kind?: Kind; title?: string }) {
-  return <span className={`chip ${kind}`} title={title}>{children}</span>;
+/** A label. Only states get a box (ok, bad, warn, tentative, nm); ids, counts and reasons are plain text. */
+export function Chip({ children, kind = "" }: { children: ReactNode; kind?: Kind }) {
+  return <span className={`chip ${kind}`}>{children}</span>;
+}
+
+export function LoopTag({ loop }: { loop: Loop }) {
+  return <Chip kind={loop}>{loop === "fast" ? "Fast loop" : "Slow loop"}</Chip>;
+}
+
+/** Floor-plane global ids (D-066), always marked tentative: joined by position and timing, never by appearance. */
+export function GidChips({ ids }: { ids?: string[] }) {
+  return <>{(ids ?? []).map((g) => <Chip key={g} kind="tentative"><Info e={UI.gid}>{g}</Info> tentative</Chip>)}</>;
+}
+
+/** A show/hide switch with its colour swatches; it doubles as the legend entry for what it switches. */
+export function SwatchToggle({ on, label, colors, dashed, onClick }:
+  { on: boolean; label: string; colors: string[]; dashed?: boolean; onClick: () => void }) {
+  return (
+    <button className="btn sm sw" aria-pressed={on} onClick={onClick}>
+      {colors.map((c) => <i key={c} className="swatch" style={{ background: c, ...(dashed ? { outline: `1px dashed ${c}` } : {}) }} aria-hidden />)}
+      {label}
+    </button>
+  );
 }
 
 export function NM({ text = NOT_MEASURED }: { text?: string }) {
@@ -23,40 +48,43 @@ export function Val({ v, unit = "", digits = 0, nm }: { v: Num | undefined; unit
 export function Verdict({ v }: { v: string | null | undefined }) {
   if (!v) return <Chip>no verdict</Chip>;
   const kind: Kind = v === "supported" ? "ok" : v === "unsupported" ? "bad" : "warn";
-  const icon = v === "supported" ? "✓" : v === "unsupported" ? "✕" : "?";
-  return <Chip kind={kind}><span aria-hidden>{icon}</span> {v}</Chip>;
+  return <Chip kind={kind}><Icon name={v === "supported" ? "check" : v === "unsupported" ? "cross" : "question"} />{v}</Chip>;
 }
 
 export function Tentative() {
-  return <Chip kind="tentative" title="Cross-camera identity is never confirmed: no appearance re-identification">TENTATIVE identity</Chip>;
+  return <Chip kind="tentative"><Info e={UI.tentative}>TENTATIVE identity</Info></Chip>;
 }
 
-/** Page header: an optional eyebrow (the section), the title, one line of description, actions on the right. */
-export function Hero({ eyebrow, title, children, actions, aside }: {
-  eyebrow?: string; title: ReactNode; children?: ReactNode; actions?: ReactNode; aside?: ReactNode;
+/** Page header: the title, one short sentence, an "i" for the rest. `loop` fills it with that loop's colour (System design). */
+export function Hero({ title, info, children, actions, aside, loop }: {
+  title: ReactNode; info?: Explain; children?: ReactNode; actions?: ReactNode; aside?: ReactNode; loop?: Loop;
 }) {
   return (
-    <header className={`hero ${aside ? "with-aside" : ""}`} data-reveal>
+    <header className={`hero ${loop ?? ""}`}>
       <div>
-        {eyebrow && <div className="stage">{eyebrow}</div>}
-        <h1>{title}</h1>
+        <h1 aria-label={typeof title === "string" ? title : undefined}>{title}{info && <> <Info e={info} /></>}</h1>
         {children && <p>{children}</p>}
-        {actions && <div className="actions">{actions}</div>}
       </div>
-      {aside && <div className="hero-aside">{aside}</div>}
+      {(aside || actions) && <div className="cluster">{aside}{actions}</div>}
     </header>
   );
 }
 
-export function SectionTitle({ children }: { children: ReactNode }) {
-  return <h2 className="section-title">{children}</h2>;
+/** Section heading with its "i" and, on the right, whatever belongs to it. */
+export function CardHead({ title, info, children }: { title: ReactNode; info?: Explain; children?: ReactNode }) {
+  return (
+    <div className="headline">
+      <h2 aria-label={typeof title === "string" ? title : undefined}>{title}{info && <> <Info e={info} /></>}</h2>
+      {children}
+    </div>
+  );
 }
 
-export function Tabs<T extends string>({ tabs, value, onChange, label }: {
-  tabs: { id: T; label: string }[]; value: T; onChange: (t: T) => void; label: string;
+export function Tabs<T extends string>({ tabs, value, onChange, label, small }: {
+  tabs: { id: T; label: string }[]; value: T; onChange: (t: T) => void; label: string; small?: boolean;
 }) {
   return (
-    <div className="tabs" role="tablist" aria-label={label}>
+    <div className={`tabs ${small ? "small" : ""}`} role="tablist" aria-label={label}>
       {tabs.map((t) => (
         <button key={t.id} role="tab" aria-selected={t.id === value} onClick={() => onChange(t.id)}>{t.label}</button>
       ))}
@@ -64,34 +92,28 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: {
   );
 }
 
+/** Side panel on the browser's own <dialog>: it traps focus, closes on Escape and gives focus back to its button. */
 export function Drawer({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (!open) return;
-    slideIn(ref.current);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
-    ref.current?.focus();
-    return () => window.removeEventListener("keydown", esc);
-  }, [open, onClose]);
-  if (!open) return null;
-  return (
-    <>
-      <div className="scrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1}>
-        <header><h2>{title}</h2><button className="btn" onClick={onClose}>Close</button></header>
-        {children}
-      </aside>
-    </>
-  );
+    const d = ref.current;
+    if (!d || d.open === open) return;
+    if (open) d.showModal(); else d.close();
+  }, [open]);
+  return createPortal(
+    <dialog className="drawer" aria-label={title} ref={ref} onClose={onClose}
+            onClick={(e) => { if (e.target === ref.current && e.clientX < ref.current.getBoundingClientRect().left) onClose(); }}>
+      <header><h2>{title}</h2><button className="btn" onClick={onClose}>Close</button></header>
+      {children}
+    </dialog>, document.body);
 }
 
-/** "SOURCE" link under a figure: opens a drawer with the files and conditions behind it. */
+/** The line under a figure that says where it came from; "View source" opens the files and conditions behind it. */
 export function Source({ summary, children }: { summary: ReactNode; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="source">
-      {summary}{children && <> · <button onClick={() => setOpen(true)}>View source</button></>}
+      {summary}{children && <>{" "}<button onClick={() => setOpen(true)}>View source</button></>}
       {children && <Drawer open={open} title="Source" onClose={() => setOpen(false)}>{children}</Drawer>}
     </div>
   );
@@ -103,8 +125,8 @@ export function Loading({ what = "Loading" }: { what?: string }) {
 
 export function ErrorPanel({ error, what, hint }: { error: Error; what?: string; hint?: string }) {
   return (
-    <div className="card panel-error" role="alert">
-      <div className="pixel">Something went wrong · {what ?? "this part could not be drawn"}</div>
+    <div className="panel-error" role="alert">
+      <h3>Something went wrong: {what ?? "this part could not be drawn"}</h3>
       <p><span className="mono">{error.message}</span></p>
       <p className="muted mb-0">Details are in the terminal running <span className="mono">main.py app</span>.
         Nothing here is replaced by a placeholder.{hint ? ` ${hint}` : ""}</p>
@@ -113,7 +135,7 @@ export function ErrorPanel({ error, what, hint }: { error: Error; what?: string;
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="empty"><span className="pixel">{title}</span>{children}</div>;
+  return <div className="empty"><span className="empty-title">{title}</span>{children}</div>;
 }
 
 export function Thumb({ camera, frame, have, label }: { camera: string; frame: number | null; have?: number; label?: string }) {
@@ -127,13 +149,12 @@ export function Thumb({ camera, frame, have, label }: { camera: string; frame: n
   );
 }
 
-export function Stat({ k, v, unit, digits = 0, accent }: { k: string; v: Num | undefined; unit?: string; digits?: number; accent?: boolean }) {
+export function Stat({ k, v, unit, digits = 0 }: { k: ReactNode; v: Num | undefined; unit?: string; digits?: number }) {
   const s = fmt(v, digits);
   return (
     <div className="stat">
+      {s === null ? <NM /> : <div className="v">{s}{unit && <span className="u">{unit}</span>}</div>}
       <div className="k">{k}</div>
-      {s === null ? <div className="nmwrap"><NM /></div>
-                  : <div className={`v ${accent ? "accent" : ""}`}>{s}{unit && <span className="u">{unit}</span>}</div>}
     </div>
   );
 }

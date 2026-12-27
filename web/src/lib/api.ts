@@ -65,12 +65,12 @@ export interface EventRow {
 
 export interface Evidence { evidence_id: string; camera_id: string; frame_index: number | null; t_s: Num; kind: string }
 
-export interface Claim {
+interface Claim {
   kind: string; text: string; camera_id: string | null; object_label: string | null; track_id: string | null;
   count: Num; t_s: Num; verdict: string | null; basis: string | null;
 }
 
-export interface Reasoning {
+interface Reasoning {
   backend: string; model: string; raw_text: string; description: string | null; uncertainty: string;
   latency_ms: Num; error: string | null; verdict: string | null; claims: Claim[]; evidence: Evidence[];
 }
@@ -110,11 +110,11 @@ export interface MapData {
   ground_config: Record<string, unknown> | null;  // the gates the stored tracks were built with
 }
 
-export interface GlobalTrack {
+interface GlobalTrack {
   gid: string; label: string; cameras: string[]; identity_status: string; path: [number, number, number][];
 }
 
-export interface AgentStatus {
+interface AgentStatus {
   agent: string; loop: string; state: string; detail: string; counters: Record<string, number>;
   metrics: Record<string, Num>;
 }
@@ -141,6 +141,7 @@ interface Common { file: string; machine: string | null; condition: string; susp
 export interface PerceptionRow extends Common {
   mode: string | null; device: string | null; batches: Num; detect_p50_ms: Num; detect_p99_ms: Num;
   images_per_s: Num; per_camera_fps: Record<string, Num>;
+  weights: string | null; imgsz: Num; working_fps: Num; // what the report recorded about the detector
 }
 export interface LiveRow extends Common {
   slow_loop: string | null; device: string | null; local_model: string | null; detect_p50_ms: Num; detect_p99_ms: Num;
@@ -165,13 +166,13 @@ export interface Score {
                                         object_ids: string[]; zone_id: string | null; notes: string | null }[] };
 }
 
-export class ApiError extends Error {
+class ApiError extends Error {
   constructor(public status: number, message: string, public kind = "http") { super(message); }
 }
 
 const cache = new Map<string, Promise<unknown>>();
 
-export async function getJson<T>(url: string, fresh = false): Promise<T> {
+async function getJson<T>(url: string, fresh = false): Promise<T> {
   if (!fresh && cache.has(url)) return cache.get(url) as Promise<T>;
   const p = fetch(url).then(async (res) => {
     const body = await res.json().catch(() => ({ error: `HTTP ${res.status}`, type: "http" }));
@@ -190,11 +191,7 @@ export async function postJson<T>(url: string, body: unknown): Promise<T> {
   return data as T;
 }
 
-export function invalidate(prefix: string) {
-  for (const k of [...cache.keys()]) if (k.startsWith(prefix)) cache.delete(k);
-}
-
-export interface Loaded<T> { data: T | undefined; error: ApiError | Error | undefined; loading: boolean }
+interface Loaded<T> { data: T | undefined; error: ApiError | Error | undefined; loading: boolean }
 
 /** Fetch once per url (cached); `refreshMs` re-reads while a run is still recording. */
 export function useApi<T>(url: string | null, refreshMs?: number): Loaded<T> {
@@ -217,7 +214,7 @@ export function useApi<T>(url: string | null, refreshMs?: number): Loaded<T> {
 export interface HowChannel {
   name: string; message_type: string; from: string; to: string[]; capacity: number; policy: string; loop: string; note: string;
 }
-export interface TourChoice {
+interface TourChoice {
   event_id: string; type: string; camera: string; t_start: number; t_end: number; zone: string | null;
   verdict: string | null; tracks: string[]; hops: number; answer_key: string[];
 }
@@ -244,7 +241,7 @@ export interface TourHop {
   hop: number; agent: string; action: string; message_type: string; message_id: string; ms_since_prev: Num;
   message: unknown; table: string | null; note: string | null;
 }
-export interface BBox { x1: number; y1: number; x2: number; y2: number }
+interface BBox { x1: number; y1: number; x2: number; y2: number }
 export interface HowPerception {
   camera: string; frame: number; t_s: number; file: string | null;
   detections: { label: string; confidence: number; bbox: BBox }[] | null;

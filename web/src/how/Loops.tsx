@@ -1,16 +1,20 @@
-// Chapter 2 · The two loops: the recorded bus log replayed on the architecture diagram. Every dot is one stored
-// bus_log row (one publish into one consumer's queue); a red ✕ is a publish the queue refused. The clock is the
+// Section 2, The two loops: the recorded bus log replayed on the architecture diagram. Every dot is one stored
+// bus_log row (one publish into one consumer's queue); a red cross is a publish the queue refused. The clock is the
 // run's own perf_counter time, so a stepped replay plays at processing speed, not camera speed.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApi, type BusLog, type How, type HowChannel, type TourHop } from "../lib/api";
 import { reducedMotion } from "../lib/motion";
 import { useRun } from "../lib/run";
-import { Chip, Empty, ErrorPanel, Loading, NM } from "../components/ui";
-import { AGENT_LABEL, Diagram, edgeKey, edgeLine, JOB, type EdgeState } from "./Diagram";
+import { Icon } from "../components/Icon";
+import { CardHead, Empty, ErrorPanel, Loading, LoopTag, NM, Source } from "../components/ui";
+import { Diagram, edgeKey, edgeLine, type EdgeState } from "./Diagram";
+import { agentJob, agentLabel, agentLoop } from "../lib/agents";
+import { busReplay, DESIGN } from "../lib/explain/design-events";
 
 const SPEEDS = [0.05, 0.25, 1, 4, 16];
 const TRAVEL_S = 0.45; // on-screen seconds a dot takes to cross its edge (display only, not a measurement)
 const MAX_DOTS = 320;
+const CROSS = "M-7,-7 L7,7 M7,-7 L-7,7";
 
 /** Index of the first value > x in a sorted array. */
 function upper(a: number[], x: number): number {
@@ -71,7 +75,6 @@ export default function Loops({ how }: { how: How }) {
   const travel = TRAVEL_S * speed;
   const edgeState: Record<string, EdgeState> = {};
   for (const [k, v] of Object.entries(perEdge)) edgeState[k] = { delivered: upper(v.ok, now), refused: upper(v.no, now) };
-  const active: Record<string, boolean> = {};
   const lo = upper(b.t, now - travel), hi = upper(b.t, now);
   const dots = [];
   const chanBy = new Map(chans.map((c) => [c.name, c]));
@@ -79,12 +82,11 @@ export default function Loops({ how }: { how: How }) {
     const c = chanBy.get(b.channels[b.c[i]])!;
     const [x1, y1, x2, y2] = edgeLine(c, b.to[i]);
     const f = Math.min(1, (now - b.t[i]) / travel);
-    active[c.from] = true;
     if (b.ok[i]) {
-      dots.push(<circle key={i} className="dg-dot" cx={x1 + (x2 - x1) * f} cy={y1 + (y2 - y1) * f} r={5} />);
+      dots.push(<circle key={i} className="dg-dot" cx={x1 + (x2 - x1) * f} cy={y1 + (y2 - y1) * f} r={7} />);
     } else { // a refused publish stops at the queue's door
       const g = Math.min(f, 0.5);
-      dots.push(<text key={i} className="dg-x" x={x1 + (x2 - x1) * g} y={y1 + (y2 - y1) * g + 5} textAnchor="middle">✕</text>);
+      dots.push(<path key={i} className="dg-x" d={CROSS} transform={`translate(${x1 + (x2 - x1) * g},${y1 + (y2 - y1) * g})`} />);
     }
   }
   // The two loops' spans, from the rows: when the fast loop's last message went out, and when the slow loop's first
@@ -98,61 +100,65 @@ export default function Loops({ how }: { how: How }) {
   }
   const total = (k: string): [number, number] => perEdge[k] ? [perEdge[k].ok.length, perEdge[k].no.length] : [0, 0];
   const refusedTotal = Object.values(perEdge).reduce((s, v) => s + v.no.length, 0);
+  const stepped = run?.playback_mode === "stepped";
+  const answerWord = run?.recorded_answers ? "replayed answer" : "model answer";
 
   return (
-    <div className="grid gap-4">
-      <div className="card" data-reveal>
-        <div className="headline">
-          <div className="chips">
-            <button className="btn primary" onClick={() => { if (now >= span) setNow(start); setPlaying((p) => !p); }} aria-pressed={playing}>
-              {playing ? "Pause" : "Play"}</button>
-            <div className="viewtoggle" role="group" aria-label="Replay speed">
-              {SPEEDS.map((s) => <button key={s} aria-pressed={speed === s} onClick={() => setSpeed(s)}>{s}×</button>)}
-            </div>
-            <button className="btn" onClick={() => { setPlaying(false); setNow(start); }}>⏮ Start</button>
-            {slowFirst !== null && <button className="btn" onClick={() => { setNow(Math.max(0, slowFirst! - 1)); setSpeed(4); setPlaying(true); }}>
-              Skip to the first model answer</button>}
-          </div>
+    <div className="grid">
+      <div className="card" data-tour="loops">
+        <CardHead title="The recorded messages, replayed" info={busReplay(stepped)}>
           <span className="mono" aria-live="off">{now.toFixed(1)} s <span className="faint">of {span.toFixed(1)} s</span></span>
+        </CardHead>
+        <div className="cluster">
+          <button className="btn primary" onClick={() => { if (now >= span) setNow(start); setPlaying((p) => !p); }} aria-pressed={playing}>
+            <Icon name={playing ? "pause" : "play"} />{playing ? "Pause" : "Play"}</button>
+          <button className="btn" onClick={() => { setPlaying(false); setNow(start); }}><Icon name="start" />Start</button>
+          <div className="viewtoggle" role="group" aria-label="Replay speed">
+            {SPEEDS.map((s) => <button key={s} aria-pressed={speed === s} onClick={() => setSpeed(s)}>{s}x</button>)}
+          </div>
+          {slowFirst !== null && <button className="btn" onClick={() => { setNow(Math.max(0, slowFirst! - 1)); setSpeed(4); setPlaying(true); }}>
+            Skip to the first {answerWord}</button>}
         </div>
-        <p className="muted mt-0">
-          The fast loop's last message went out at <b className="mono">{fastEnd.toFixed(2)} s</b>.{" "}
-          {slowFirst !== null
-            ? <>The first model answer came back at <b className="mono">{slowFirst.toFixed(1)} s</b>, the last at <b className="mono">{slowEnd.toFixed(1)} s</b>.</>
-            : <>No model answer is in the bus log.</>}
-          {run?.source_run ? <> In this run perception replays the stored SceneStates of <span className="mono">{run.source_run.split("/").pop()}</span>, so
-            the fast loop runs at replay speed, not camera speed.</> : null}
-        </p>
         <label className="sr-only" htmlFor="bus-scrub">Replay time</label>
         <input id="bus-scrub" className="scrub" type="range" min={0} max={span} step={0.05} value={now}
                onChange={(e) => { setPlaying(false); setNow(+e.target.value); }} />
-        <Diagram channels={chans} highlight={pick} onPick={setPick} edgeState={edgeState} active={active}
+        <Diagram channels={chans} highlight={pick} onPick={setPick} edgeState={edgeState}
                  label="The six agents and the bus channels between them, replaying the recorded bus log">
           {dots}
         </Diagram>
-        <div className="chips mt-2">
-          <Chip kind="accent">● delivered into a queue</Chip>
-          <Chip kind="bad">✕ refused: the queue was full</Chip>
-          <span className="muted fs-md">Numbers on an edge: messages so far · ✕ refused so far. Click an agent.</span>
+        <div className="cluster mt-3 mb-3 muted">
+          <span className="titled"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden="true"><circle className="dg-dot" r={7} /></svg>delivered into a queue</span>
+          <span className="titled"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden="true"><path className="dg-x" d={CROSS} /></svg>refused: the queue was full</span>
+          <NM text="queue depth over time is not stored" />
         </div>
-        {reducedMotion() && <p className="source">Reduced motion is on: the replay does not start by itself; drag the slider to move through it.</p>}
-        <p className="source">
-          {b.n.toLocaleString()} stored bus_log rows, replayed on the run's {run?.playback_mode === "stepped"
-            ? "processing clock: in a stepped replay perception waits for each frame, so this is not camera time"
-            : "clock"} ({b.clock}).
-          {refusedTotal ? ` ${refusedTotal} publishes were refused.` : " No publish was refused."}
-          {Object.keys(b.left_out).length > 0 && ` Not drawn: ${Object.entries(b.left_out).map(([k, v]) => `${k} (${v})`).join(", ")}.`}
-          {" "}Queue depth over time is not stored in the bus log, so it is not drawn. Source: {how.topology.source}, bus_log.
+        <p>
+          The fast loop's last message went out at <b>{fastEnd.toFixed(2)} s</b>.{" "}
+          {slowFirst !== null
+            ? <>The first {answerWord} came back at <b>{slowFirst.toFixed(1)} s</b>, the last at <b>{slowEnd.toFixed(1)} s</b>.</>
+            : <>No model answer is in the bus log.</>}{" "}
+          {refusedTotal ? <><b>{refusedTotal.toLocaleString("en-US")}</b> messages were refused.</> : "No message was refused."}
+          {run?.recorded_answers && " No model called: the answers are replayed from a recording."}
+          {run?.source_run && (stepped
+            ? " Perception replays a recording here, so the fast loop runs at replay speed, not camera speed."
+            : " Perception replays a recording here.")}
         </p>
+        {reducedMotion() && <p className="muted">Reduced motion is on: the replay does not start by itself. Drag the slider to move through it.</p>}
+        <Source summary={`bus_log, ${b.n.toLocaleString("en-US")} stored rows, replayed on the run's ${stepped ? "processing clock, not camera time" : "own clock"}`}>
+          <p>Clock: {b.clock ?? "not recorded"}.</p>
+          {run?.source_run && <p>Perception replays the stored SceneStates of <span className="mono">{run.source_run.split("/").pop()}</span>.</p>}
+          {Object.keys(b.left_out).length > 0 && <p>Not drawn: {Object.entries(b.left_out).map(([k, v]) => `${k} (${v.toLocaleString("en-US")})`).join(", ")}.</p>}
+          <p>Channels: {how.topology.source}.</p>
+        </Source>
       </div>
 
-      {pick && <AgentCard agent={pick} chans={chans} total={total} sample={sample.data} file={how.topology.agents.find((a) => a.agent === pick)?.file} />}
+      {pick && <AgentCard agent={pick} chans={chans} total={total} sample={sample.data} source={how.topology.source}
+                          file={how.topology.agents.find((a) => a.agent === pick)?.file} />}
     </div>
   );
 }
 
-function AgentCard({ agent, chans, total, sample, file }: {
-  agent: string; chans: HowChannel[]; total: (k: string) => [number, number]; sample: TourHop[] | undefined; file?: string;
+function AgentCard({ agent, chans, total, sample, file, source }: {
+  agent: string; chans: HowChannel[]; total: (k: string) => [number, number]; sample: TourHop[] | undefined; file?: string; source: string;
 }) {
   const ins = chans.filter((c) => c.to.includes(agent));
   const outs = chans.filter((c) => c.from === agent);
@@ -160,31 +166,35 @@ function AgentCard({ agent, chans, total, sample, file }: {
   const row = (c: HowChannel, to: string) => {
     const [ok, no] = total(edgeKey(c.name, to));
     return (
-    <div className="kv" key={c.name + to}>
-      <span><span className="mono">{c.name}</span> → {AGENT_LABEL[to] ?? to} <span className="faint">({c.message_type})</span></span>
-      <b>{ok} delivered{no ? <span style={{ color: "var(--alert)" }}> · {no} refused</span> : null} · cap {c.capacity} · {c.policy.replace(/_/g, " ")}</b>
-    </div>
-  ); };
+      <div className="kv" key={c.name + to}>
+        <span>{c.message_type} {to === agent ? `from ${agentLabel(c.from)}` : `to ${agentLabel(to)}`}</span>
+        <b>{ok.toLocaleString("en-US")} delivered{no ? `, ${no.toLocaleString("en-US")} refused` : ""}<br />
+          <span>queue of {c.capacity}, when full: {c.policy.replace(/_/g, " ")}</span></b>
+      </div>
+    );
+  };
   return (
-    <div className="grid g2" data-reveal>
+    <div className="grid g2">
       <div className="card">
-        <h2>{AGENT_LABEL[agent]}</h2>
-        <h3 style={{ fontWeight: 500 }}>{JOB[agent]}</h3>
-        <p className="muted mt-0">File: <span className="mono">{file}</span></p>
-        <div className="subhead">IN</div>
-        {ins.length ? ins.map((c) => row(c, agent)) : <p className="muted">Reads the camera frames (the frames channel is outside the six agents).</p>}
-        <div className="subhead">OUT</div>
-        {outs.length ? outs.flatMap((c) => c.to.map((to) => row(c, to))) : <p className="muted">Publishes nothing on the bus: it writes rows to SQLite.</p>}
-        {[...ins, ...outs].filter((c) => c.note).map((c) => <p key={c.name} className="source"><span className="mono">{c.name}</span>: {c.note}</p>)}
+        <CardHead title={agentLabel(agent)} info={DESIGN.queue}><LoopTag loop={agentLoop(agent)} /></CardHead>
+        <p>{agentJob(agent)}.</p>
+        <div className="subhead">Receives</div>
+        {ins.length ? ins.map((c) => row(c, agent)) : <p className="muted">The camera frames.</p>}
+        <div className="subhead">Sends</div>
+        {outs.length ? outs.flatMap((c) => c.to.map((to) => row(c, to))) : <p className="muted">Nothing: it writes rows to the database.</p>}
+        <Source summary={`bus_log, and the channel table in ${source}`}>
+          <p>Code: <span className="mono">{file ?? "not recorded"}</span></p>
+          {[...ins, ...outs].map((c) => <p key={c.name}><span className="mono">{c.name}</span> ({c.message_type}){c.note ? `: ${c.note}` : ""}</p>)}
+        </Source>
       </div>
       <div className="card">
-        <h2>A real message it sent</h2>
+        <CardHead title="A real message it sent" info={DESIGN.message} />
         {!sample ? <Loading /> : !hop
-          ? <p className="muted">{outs.length ? <NM text="no stored copy for the traced event" /> : "Memory sends no message; what it writes is every row the other screens show."}</p>
+          ? <p className="muted">{outs.length ? <NM text="no stored copy for the traced event" /> : "Memory sends no message. What it writes is every row the other pages show."}</p>
           : <>
-            <p className="muted mt-0">Hop {hop.hop} of the traced event, <b>{hop.message_type}</b>, as stored in <span className="mono">{hop.table ?? "nowhere"}</span>.
-              {hop.note ? ` ${hop.note}` : ""}</p>
             <pre className="code">{JSON.stringify(hop.message, null, 2)}</pre>
+            {hop.note && <p className="muted mt-3 mb-0">{hop.note}</p>}
+            <p className="source">{hop.message_type}, hop {hop.hop} of the traced event, {hop.table ? <>from <span className="mono">{hop.table}</span></> : "not stored"}</p>
           </>}
       </div>
     </div>

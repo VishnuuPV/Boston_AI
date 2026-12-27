@@ -6,65 +6,71 @@
 ```
 `demo` runs `doctor` first and stops on any FAIL. The expected result is all PASS except the cloud key (WARN: there is
 no key, D-052). It then makes a fresh session copy of the demo database and opens the app at
-http://127.0.0.1:8501. Turn wifi off if you want to show that nothing needs the network. Pick **Light** or **Dark** in the top
-bar to suit the room (light is easier to read on most projectors), and tick **Projector** (larger text, no animation). Do not press **Run live** during the demo: it writes a new live report,
-which changes the Scoreboard.
+http://127.0.0.1:8501. Turn wifi off if you want to show that nothing needs the network. The page
+opens in the light theme (easier to read on most projectors; **Dark theme** is in the top bar). Press **Presentation mode**
+for larger text. Do not press **Run live** during the demo: it writes a new live report,
+which changes the Evaluation page.
+
+**Two ways to present.** Press **Guided tour** (top right) and move with Next or the arrow keys: nine stops that follow this
+script, and the page behind each stop can still be used. Or click through it yourself as below. Any round **i** button opens a
+plain explanation; **Technical detail** inside it holds the method, settings and decision numbers for a harder question.
+**Blue always means the fast loop, plum always means the slow loop.**
 
 Say every number off the screen; never from memory. If a screen says "not measured", say "not measured".
 
 ---
 
-### 0:00 Problem and constraint (How it works → 01 Why)
-- Click: **How it works**, chapter **01 Why**.
+### 0:00 Problem and constraint (System design, section 1)
+- Click: **System design**. It opens on section 1, **Why this design**.
 - Say: "Four warehouse cameras, one laptop, no GPU server. A vision-language model can describe a scene, but on
   this hardware one call takes seconds, so it cannot look at every frame. The design question is which events get
   the model's time."
 - Point at the calculator. It is labelled **CALCULATED**: its inputs are the measured model latency and the frame
   rate, and its result is arithmetic, not a measurement.
 
-### 0:45 The floor in replay (Floor)
-- Click: **Floor**, then **Play replay**.
-- Point at the mode badge in the top bar: **REALTIME REPLAY · RUNNING**, plus the machine, **uncontrolled**, and the
-  model, and the **Detector**: `yoloe-11s-wh026.pt`. Say: "This is a replay of a recorded scene, not a live feed. The detector's output was recorded; the six
+### 0:45 The floor in replay (Overview)
+- Click: **Overview**, then **Play replay**.
+- Point at the strip under the top bar: **Realtime replay, running**, **uncontrolled**, the **Detector** file and **Model
+  answers: replayed from a recording**. **Run details** shows the run, machine, model and database. Say: "This is a replay of a recorded scene, not a live feed. The detector's output was recorded; the six
   agents run for real at 1x; the model's answers are played back from the recording, so the demo needs no model and
   no network."
 - Point at the 2×2 player: boxes labelled **person**, **stack of boxes**, **pallet**, **forklift**, **mobile robot** (an
   open-vocabulary detector with this vocabulary baked in, D-065), each person box with its floor-plane id, for example
-  **G3 · person 18**. Say: "G3 is one track on the floor plane, followed across the cameras that see it. It is
-  tentative: joined by position, never by appearance." Then the alert rail filling up.
+  **G3 · person 18**. Say: "G3 marks tracks on different cameras that are probably one person. It is
+  tentative: joined by position, never by appearance, and it can be wrong." Then the alert rail filling up.
 - Optional: **Map** shows the G tracks as lines on the floor with the cameras' positions. Switch off **Incident
   links** to see the tracks clearly.
-- Read the hero sentence: how many recorded answers were used and how many requests had **no recorded answer**.
+- Open the **i** beside **Overview**, then **Technical detail**: how many recorded answers were used and how many requests had **no recorded answer**.
   Say: "A request the recording never answered is skipped and counted, never invented."
 
 ### 1:45 Alert → incident (Incidents)
-- Click an alert in the rail to open the event: type, camera, the model's answer verbatim, the **replayed wait**
-  (not a model latency), and the Verifier's verdict per claim. Say: "The Verifier checks each claim against the
+- Press **Details** on an alert that was sent to a model (filter **Sent to a model**): how far the event travelled on the line
+  map, the model's answer in its own words, the **replayed wait** (not a model latency), and, under **Verifier**, the verdict per claim. Say: "The Verifier checks each claim against the
   tracks, using the detector's own class names. A person count can be checked; 'three boxes' is not a count of
   'stacks of boxes', so a claim like that stays uncertain."
 - Click: **Incidents**. Open a **person** card (departure on one camera, arrival on another).
-- Point at **TENTATIVE**. Say: "This link comes from timing, zone and ground-plane distance, read from the rationale:
+- Point at **TENTATIVE**. Say: "This link comes from timing and ground-plane distance, read from the rationale:
   gap, distance, implied speed. There is no appearance re-identification, so every cross-camera identity is
   tentative." Point at the G chips: the floor-plane tracks the incident's events belong to.
 
-### 2:45 Ask (Ask)
-- Click: **Ask**, then the suggestion **What happened on camera 2?** Open **How it was answered**: the parsed
+### 2:45 Query (Query)
+- Click: **Query**, then the suggestion **What happened on camera 2?** Open **How it was answered**: the parsed
   question, the SQL, the rows. Say: "The chatbot only states what is in a stored row."
 - Click **What happened on camera 7?** Point at the answer saying no row matches, and the chip **no model called**. Say: "There is no camera 7.
   It answers from the database or says there is nothing; it does not guess."
 
-### 3:30 How the two loops work (How it works → 02 and 10)
-- Click: chapter **02 Two loops**. Say: "The fast loop detects and tracks every frame; the slow loop spends the model
-  only on events the Router picks. They never block each other."
-- Click: chapter **10 Follow**. Step through one event from detection to Trigger, Router, Reasoner, Verifier and
+### 3:30 How the two loops work (System design, sections 2 and 10)
+- Click: **2 The two loops**. Press **Play** to replay the recorded messages. Say: "The fast loop detects, tracks and applies the rules; the slow loop spends the model
+  only on events the Router picks. The slow loop never holds up the fast one."
+- Click: **10 Follow one event**. Step through one event from detection to Trigger, Router, Reasoner, Verifier and
   Memory, with the time since the previous hop from the stored trace rows. Say that a hop's time includes any wait in a queue.
 
-### 4:30 Scoreboard (Scoreboard)
+### 4:30 Evaluation (Evaluation)
 - **Findings**, finding 1: "The detector and the local model compete for the hardware. Two uncontrolled sets of runs
   disagree on whether the CPU or the GPU detector is better, so that is open until the controlled runs."
 - Finding 2 (triage): "Urgent events get the model's time." Read the P1 / P3 / P5 counts off the chart.
-- **Speed**: Mac next to Windows. Say: "Windows figures are from the Windows laptop's own reports, cited by decision
-  number. Mac numbers are added, never written over Windows numbers."
+- **Speed**: this Mac's reports, each with its detector and device. Say: "The Windows laptop's reports are not on this machine, and
+  the page says so; its figures are in the decision log (D-044). Mac numbers never replace Windows numbers."
 - **Accuracy**: the chips name the report and its detector (`yoloe-11s-wh026.pt`). Counts per type: read one row
   aloud, for example zone_entry. Then the cross-camera hand-off: "1 of 1 under the strict rule; all four camera
   segments pass. With the previous detector, YOLO11n, it was 0 of 1; the rule and the answer key did not change, the
@@ -92,7 +98,7 @@ size; "100 %" hides it.
 entries. For the other types it labels some events, not all, so an unmatched prediction may be real. Those are
 reported as "not in the answer key", not as false positives.
 
-**Why is identity tentative?** Links across cameras come from time, zone and ground-plane distance. There is no
+**Why is identity tentative?** Links across cameras come from the object's class, time and ground-plane distance. There is no
 appearance re-identification, so the system can say "probably the same person", never "the same person".
 
 **Why does the local model give prose / uncertain answers?** It is a 4B model on a laptop. In JSON mode gemma3:4b
@@ -107,7 +113,7 @@ coding assistant with the IDE open, so it is uncontrolled and the screen says so
 **Why was the Camera_0002 miss not fixed?** Fixing it would mean moving a threshold to recover one labelled event,
 which is fitting to the answer key. A diagnosed miss is worth more than an engineered hit.
 
-**Is this live?** No. The badge says REALTIME REPLAY. LIVE exists (video files at 1x through YOLO and the local
+**Is this live?** No. The badge says Realtime replay. LIVE exists (video files at 1x through YOLO and the local
 model), but it needs Ollama, depends on machine load, and writes a new report; the replay is what is shown.
 
 **What did the cloud cost?** Nothing was spent and nothing is estimated: there is no cloud key (D-052).

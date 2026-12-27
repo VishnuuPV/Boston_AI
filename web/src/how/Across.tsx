@@ -1,12 +1,15 @@
-// Chapter 8 · Across cameras: each camera tracks on its own, so a person walking from one view to another gets a new
+// Section 8, Across cameras: each camera tracks on its own, so a person walking from one view to another gets a new
 // track id. The correlator links a departure on some cameras to an arrival on others when the walk between them is
 // plausible, one-to-one. The link is always TENTATIVE: nothing compares how the people look.
 import { useState } from "react";
 import { Link } from "react-router";
-import { useApi, type HowCorrelation, type MapData } from "../lib/api";
+import { useApi, type HowCorrelation, type MapData, type Score } from "../lib/api";
+import { ACROSS, linkRules, siteMap } from "../lib/explain/design-answers";
+import { EVALUATION } from "../lib/explain/evaluation";
 import { useRun } from "../lib/run";
-import { SiteMap, useWidth } from "../charts/charts";
-import { Chip, Empty, ErrorPanel, Loading, Tentative } from "../components/ui";
+import { Legend, SiteMap, useWidth } from "../charts/charts";
+import { Info } from "../components/Info";
+import { CardHead, Empty, ErrorPanel, Loading, NM, Tentative } from "../components/ui";
 
 function TransitWindow({ c, pick, onPick }: { c: HowCorrelation; pick: string | null; onPick: (id: string) => void }) {
   const [box, W] = useWidth();
@@ -45,51 +48,55 @@ export default function Across() {
   const { api } = useRun();
   const map = useApi<MapData>(api("/map"));
   const corr = useApi<HowCorrelation>(api("/how/correlation"));
+  const score = useApi<Score | null>("/api/reports/score");
   const [pick, setPick] = useState<string | null>(null);
   if (map.error || corr.error) return <ErrorPanel error={(map.error ?? corr.error)!} />;
   if (!map.data || !corr.data) return <Loading />;
-  const c = corr.data, k = c.config;
+  const c = corr.data, k = c.config, sc = score.data;
   const sel = c.incidents.find((i) => i.incident_id === pick) ?? c.incidents[0];
 
   return (
-    <div className="grid gap-4">
+    <div className="grid">
       <div className="split">
-        <div className="card" data-reveal>
-          <div className="headline"><h2 className="m-0">The site, from above</h2><Tentative /></div>
+        <div className="card">
+          <CardHead title="The site, from above" info={siteMap(map.data)}><Tentative /></CardHead>
+          <Legend items={[{ label: map.data.global_tracks ? "person, and floor paths with a G number" : "person", color: "var(--series-1)" }, { label: "other class", color: "var(--series-4)" },
+                          { label: "incident link, tentative", color: "var(--tentative)", dashed: true }]} />
           <SiteMap data={map.data} />
-          <p className="source">Cameras and headings from {map.data.source}; dots are tracks projected to the floor through each camera's homography
-            (every {map.data.every_n_frames}th frame); the dashed outline is floor at least two cameras see; amber dashed lines are the stored incidents.</p>
+          <p className="source">{map.data.source}, stored tracks and incidents of this run</p>
         </div>
-        <div className="card" data-reveal>
-          <h2>How a link is made</h2>
-          <ol className="answer-list" style={{ listStyle: "none" }}>
-            <li><b>1 · Group.</b> Disappearances (and, apart, appearances) of the same class on cameras that see a common patch of floor, within {k.window_s} s
-              and {k.group_m} units of each other, count as one departure (or one arrival).</li>
-            <li><b>2 · Check the walk.</b> An arrival can follow a departure if the distance fits a walk between {k.speed_min_mps} and {k.speed_max_mps} units/s
-              over the gap, give or take {k.slack_m} units for projection error: the green band on the right.</li>
-            <li><b>3 · One-to-one.</b> Each departure gets at most one arrival, picked so the walks are closest to {k.speed_nominal_mps} units/s overall, so
-              links cannot chain.</li>
+        <div className="card">
+          <CardHead title="How a link is made" info={linkRules(c)} />
+          <ol className="answer-list">
+            <li><b>1. Group.</b> Tracks lost within {k.window_s} s and {k.group_m} units of each other count as one departure. Arrivals work the same way.</li>
+            <li><b>2. Check the walk.</b> The distance must fit a walk at {k.speed_min_mps} to {k.speed_max_mps} units/s.</li>
+            <li><b>3. One to one.</b> Each departure gets at most one arrival.</li>
           </ol>
-          <p className="muted"><b>Why tentative:</b> the system never compares how two tracks look. A plausible walk between two views is evidence, not
-            identity, so every link says TENTATIVE.</p>
-          <p className="source">Settings: {c.source} (defaults; none set against the answer key, D-045). The labelled hand-off is a diagnosed 0/1 (D-050):
-            see <Link className="linkish" to="/scoreboard">Scoreboard → Accuracy</Link>.</p>
+          <p className="source">{c.source}</p>
+          <div className="subhead"><Info e={EVALUATION.handoff}>Labelled hand-off</Info>, strict rule</div>
+          {score.error ? <ErrorPanel error={score.error} what="the score report could not be read" /> : score.loading ? <Loading /> : <>
+            <p className="mb-0">{sc?.incident_recall ? <><b>{sc.incident_recall[0]} of {sc.incident_recall[1]}</b> found</> : <NM />}</p>
+            <p className="source">{sc ? <>{sc.file}, detector {sc.detector ?? "not recorded"}, stepped, {sc.condition}. </> : "No score report. "}
+              <Link className="linkish" to="/scoreboard" viewTransition>See Evaluation, under Accuracy</Link></p>
+          </>}
         </div>
       </div>
       <div className="split">
-        <div className="card" data-reveal>
-          <h2>The transit window, and this run's links</h2>
-          {c.incidents.length === 0 ? <Empty title="No links">No incident is stored for this run.</Empty> : <TransitWindow c={c} pick={sel?.incident_id ?? null} onPick={setPick} />}
-          <p className="source">Band: computed from the settings above. Dots: each stored incident's gap and ground distance, read from its stored
-            rationale. Click one.</p>
+        <div className="card">
+          <CardHead title="Which walks are plausible, and this run's links" info={ACROSS.window} />
+          {c.incidents.length === 0 ? <Empty title="No links">No incident is stored for this run.</Empty> : <>
+            <Legend items={[{ label: "a plausible walk", color: "var(--verified)", dashed: true }, { label: "stored link, tentative", color: "var(--tentative)" }]} />
+            <TransitWindow c={c} pick={sel?.incident_id ?? null} onPick={setPick} />
+          </>}
+          <p className="source">Band: {c.source}. Dots: the stored rationale of each incident.</p>
         </div>
-        <div className="card" data-reveal>
-          <h2>Link</h2>
+        <div className="card">
+          <CardHead title="The chosen link">{sel && <Tentative />}</CardHead>
           {sel ? <>
-            <div className="chips mb-3"><Tentative />
-              <Chip kind="mono">gap {sel.gap_s ?? "?"} s · distance {sel.distance ?? "?"}</Chip></div>
-            <p className="mt-0">{sel.rationale}</p>
-            <Link className="btn" to={`/incidents/${sel.incident_id}`}>Open the incident</Link>
+            <div className="kv"><span>gap</span><b>{sel.gap_s === null ? <NM text="not recorded" /> : `${sel.gap_s} s`}</b></div>
+            <div className="kv"><span>ground distance, calibration units</span><b>{sel.distance ?? <NM text="not recorded" />}</b></div>
+            <p className="mt-3">{sel.rationale}</p>
+            <Link className="btn" to={`/incidents/${sel.incident_id}`} viewTransition>Open the incident</Link>
           </> : <p className="muted">No incident is stored for this run.</p>}
         </div>
       </div>

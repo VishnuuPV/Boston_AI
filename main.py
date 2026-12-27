@@ -206,9 +206,8 @@ def _correlate(settings: Settings, args: argparse.Namespace) -> int:
         gt = track_scene(runs, projector, (settings.working_width, settings.working_height))
         incidents = GroundTrackCorrelator(gt).group(records)
         s = gt.summary()
-        (pred_dir / "ground_tracks.json").write_text(json.dumps(
-            {"summary": s, "config": gt.cfg.model_dump(), "identity_status": "tentative",
-             "global_tracks": [g.to_dict(settings.t0_unix) for g in gt.global_tracks()]}, indent=1), encoding="utf-8")
+        (pred_dir / "ground_tracks.json").write_text(json.dumps(gt.to_artifact(settings.t0_unix), indent=1),
+                                                     encoding="utf-8")
         summary = (f"floor-plane tracks: {s['global_tracks']} global from {s['local_tracks']} local person tracks, "
                    f"{s['multi_camera']} seen by 2+ cameras, {s['joined_fragments']} same-camera fragments joined, "
                    f"{s["splits"]} same-camera collisions split, {s["merges"]} global tracks merged; {len(incidents)} incidents (ground, D-066)")
@@ -241,11 +240,12 @@ def _correlate(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _recorded_weights(settings: Settings, run: str | Path) -> Path:
-    """The weights a recorded SceneState run was made with, from its meta.json; runs recorded before the setting
-    existed in meta came from yolo11n.pt (D-065)."""
-    from infrastructure.scenestate_store import read_meta
+    """The weights a recorded SceneState run was made with (D-065). Raises when the run has no meta.json."""
+    from infrastructure.scenestate_store import recorded_weights_subpath
 
-    sub = ((read_meta(Path(run)).get("config") or {}).get("weights_subpath")) or "weights/yolo11n.pt"
+    sub = recorded_weights_subpath(Path(run))
+    if sub is None:
+        raise FileNotFoundError(f"{run}: no meta.json")
     return settings.data_path(sub)
 
 
@@ -308,13 +308,13 @@ def _pipeline(settings: Settings, args: argparse.Namespace) -> int:
         print("backends: " + "; ".join(f"{k.value}: {reasoner.health_detail[k]}" for k in BackendKind))
     else:
         router, reasoner = StubRouter(settings.vlm_local_timeout_s), StubReasoner(args.reasoner_latency_s)
+    weights = _recorded_weights(settings, args.run)  # the detector that recorded these SceneStates, not today's default (D-065)
     pipe = Pipeline(
         perception=ReplayPerception(runs, lambda cam: ByteTrackTracker(
             cam, config=settings.tracker_config_resolved, image_size=(settings.working_width, settings.working_height))),
         trigger=TrackRuleTrigger(TriggerConfig.from_file(settings.triggers_path), scene),
         router=router, reasoner=reasoner,
-        # the vocabulary of the detector that recorded these SceneStates, not today's default (D-065)
-        verifier=TrackFactVerifier(weights_labels(_recorded_weights(settings, args.run))), memory=memory, bus=bus, tracer=Tracer(settings.bus_log_capacity),
+        verifier=TrackFactVerifier(weights_labels(weights)), memory=memory, bus=bus, tracer=Tracer(settings.bus_log_capacity),
         status_interval_s=settings.status_interval_s,
         cloud_calls_remaining=settings.router_max_cloud_calls_per_run,
         budget_remaining_usd=settings.router_max_cost_usd_per_run)
@@ -335,7 +335,7 @@ def _pipeline(settings: Settings, args: argparse.Namespace) -> int:
         # complete artifact (wall time, suspend) replaces this one at the end.
         memory.put_artifact("run", {"condition": condition.to_dict(), "machine": machine_profile(), "mode": mode,
                                     "source_run": portable_path(run_dir), "in_progress": True,
-                                    "detector": _recorded_weights(settings, args.run).name})
+                                    "detector": weights.name})
         recorder.attach(bus, pipe.tracer, pipe.status)
     try:
         asyncio.run(run_recorded(pipe, batches, recorder))
@@ -389,7 +389,7 @@ def _pipeline(settings: Settings, args: argparse.Namespace) -> int:
         memory.put_artifact("run", {"condition": condition.to_dict(), "machine": machine_profile(),
                                     "suspend": suspend.to_dict(), "mode": mode, "wall_s": wall,
                                     "source_run": portable_path(run_dir),
-                                    "detector": _recorded_weights(settings, args.run).name,
+                                    "detector": weights.name,
                                     "replay": _replay_stats(reasoner, args) if args.vlm else None})
         left = memory.close()
         print(f"memory: run {memory.run_id} written to {args.db}"
@@ -479,7 +479,7 @@ def _demo(settings: Settings, args: argparse.Namespace) -> int:
     from server.launcher import RunLauncher
 
     app = create_app(dst.resolve(), launcher=RunLauncher(dst.resolve()))
-    print(f"Vision system demo: http://127.0.0.1:{args.port}  (PLAY = replay at 1x, recorded answers, offline)")
+    print(f"Multi-Camera Analytics demo: http://127.0.0.1:{args.port}  (PLAY = replay at 1x, recorded answers, offline)")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
     return 0
 
@@ -534,9 +534,7 @@ def _store_incidents(settings: Settings, db: Path, run: Path):  # type: ignore[n
 
         size = (settings.working_width, settings.working_height)
         gt = track_scene(runs, HomographyGroundProjector(registry, size), size)
-        repo.put_artifact(run_id, "ground_tracks", {
-            "summary": gt.summary(), "config": gt.cfg.model_dump(), "identity_status": "tentative",
-            "global_tracks": [g.to_dict(settings.t0_unix) for g in gt.global_tracks()]})
+        repo.put_artifact(run_id, "ground_tracks", gt.to_artifact(settings.t0_unix))
     finally:
         repo.close()
     return run_id, records, incidents
@@ -667,39 +665,34 @@ def _identity(settings: Settings, args: argparse.Namespace) -> int:
     tracks `correlate --method ground` wrote next to them, and the newest score report of those predictions.
     Evaluation only: the answer key is read and nothing is set from it."""
     from evaluation.identity import identity_consistency, text
+    from evaluation.scoring import load_predictions
+    from infrastructure.scenestate_store import read_meta, recorded_weights_subpath
+    from server.data.sources import clip_set, latest, load
+    from services.ground_tracker import gid_map
 
     pred_dir = Path(args.pred)
     gt_path = pred_dir / "ground_tracks.json"
-    scores = sorted(settings.reports_dir.glob(f"score_{pred_dir.name}*.json"), key=lambda p: p.stat().st_mtime)
-    if not gt_path.is_file() or not scores:
+    rep = load(latest(settings.reports_dir, f"score_{pred_dir.name}*.json"))
+    if not gt_path.is_file() or rep is None:
         print(f"needs {gt_path.name} (main.py correlate --pred {pred_dir} --method ground) and a score report "
               f"(main.py score --pred {pred_dir})")
         return 2
     gdoc = json.loads(gt_path.read_text(encoding="utf-8"))
-    gid_of = {m["track_id"]: g["gid"] for g in gdoc["global_tracks"] for m in g["members"]}
-    cands = {}
-    with (pred_dir / "candidates.jsonl").open(encoding="utf-8") as f:
-        for line in f:
-            c = json.loads(line)
-            cands[c["message_id"]] = c
-    rep = json.loads(scores[-1].read_text(encoding="utf-8"))
-    matches = [(m["label_id"], (cands.get(m["pred_id"], {}).get("object_ids") or [None])[0])
-               for t in rep["score"]["per_type"] for m in t.get("matches", [])]
-    key = json.loads(Path(settings.clip_set_path).read_text(encoding="utf-8"))
-    subjects = {e["event_id"]: list(e.get("object_ids") or []) for e in key.get("events", [])}
-    result = identity_consistency(matches, subjects, gid_of)
+    track_of = {c.message_id: (c.object_ids or [None])[0] for c in load_predictions(pred_dir)[0]}
+    matches = [(m["label_id"], track_of.get(m["pred_id"]))
+               for t in rep.data["score"]["per_type"] for m in t.get("matches", [])]
+    subjects = {e["event_id"]: list(e.get("object_ids") or []) for e in clip_set(settings.clip_set_path).get("events", [])}
+    result = identity_consistency(matches, subjects, gid_map(gdoc))
     print(text(result))
-    meta = json.loads((pred_dir / "meta.json").read_text(encoding="utf-8")) if (pred_dir / "meta.json").is_file() else {}
-    rec = meta.get("run")
-    weights = None
-    if rec and (PROJECT_ROOT / rec / "meta.json").is_file():
-        cfg = json.loads((PROJECT_ROOT / rec / "meta.json").read_text(encoding="utf-8")).get("config") or {}
-        weights = Path(cfg.get("weights_subpath") or "weights/yolo11n.pt").name
+    rec = read_meta(pred_dir).get("run") if (pred_dir / "meta.json").is_file() else None
+    rec_dir = PROJECT_ROOT / str(rec) if rec else None
+    weights = recorded_weights_subpath(rec_dir) if rec_dir else None
+    mode = (read_meta(rec_dir).get("args") or {}).get("mode") if weights else None  # weights set => meta.json exists
     out = settings.reports_dir / f"identity_{pred_dir.name}.json"
     out.write_text(json.dumps({"identity": result, "provenance": {
-        "predictions": str(pred_dir), "score_report": scores[-1].name, "ground_tracks": str(gt_path),
+        "predictions": str(pred_dir), "score_report": rep.path.name, "ground_tracks": str(gt_path),
         "ground_config": gdoc.get("config"), "ground_summary": gdoc.get("summary"), "recording": rec,
-        "detector": weights, "labels": str(settings.clip_set_path), "mode": "stepped" if "stepped" in pred_dir.name else None}},
+        "detector": Path(weights).name if weights else None, "labels": str(settings.clip_set_path), "mode": mode}},
         indent=2), encoding="utf-8")
     print(f"report: {out}")
     return 0
@@ -807,7 +800,7 @@ def main(argv: list[str] | None = None) -> int:
         from server.app import create_app
 
         app = create_app(Path(args.db).resolve() if args.db else None)
-        print(f"Vision system app: http://127.0.0.1:{args.port}  (database: {app.state.api.db_path})")
+        print(f"Multi-Camera Analytics: http://127.0.0.1:{args.port}  (database: {app.state.api.db_path})")
         uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
         return 0
     if args.cmd == "live":

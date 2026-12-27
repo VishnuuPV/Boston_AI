@@ -278,7 +278,6 @@ class Pipeline:
         self._candidates: dict[str, EventCandidate] = {}
         self._decisions: dict[str, object] = {}
         self._background: set[asyncio.Task] = set()
-        self._last_trigger_state = None
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="detector")
         r = {a.name: AgentRunner(a, bus, status_interval_s)
              for a in (perception, trigger, router, reasoner, verifier, memory)}

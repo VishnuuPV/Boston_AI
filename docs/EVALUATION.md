@@ -186,6 +186,6 @@ database into a scratch copy did reproduce the recording's routing (48 local\_de
   are never sent to it. With no cloud key, escalation and cloud latency are untested.
 - **The replay covers only what was recorded**: a realtime replay meets 7 requests the stepped recording never
   answered, and even stepped runs can route a few events differently from run to run (queue depth at arrival).
-- **Identity is tentative**: hand-offs come from time, zone and ground-plane rules, not appearance.
+- **Identity is tentative**: hand-offs come from class, time and ground-plane rules, not appearance.
 - **No front-end unit tests**; the app is checked by the API tests and in the browser.
 - **Process RAM, thermal behaviour over long runs, and cost are not measured.**

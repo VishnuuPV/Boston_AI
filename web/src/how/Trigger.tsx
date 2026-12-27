@@ -1,21 +1,29 @@
-// Chapter 4 · Trigger: four rules turn tracks into event candidates, per camera. Each track's life is a bar; each
+// Section 4, Trigger: four rules turn tracks into event candidates, per camera. Each track's life is a bar; each
 // candidate the Trigger emitted sits on its track's bar at the time its rule fired. The rule settings are read
 // from config/triggers.yaml; the zone and the inside/outside test are the Trigger's own.
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useApi, type EventRow, type HowTrigger } from "../lib/api";
-import { cam, typeName } from "../lib/format";
+import { DESIGN, lanes, RULE_INFO } from "../lib/explain/design-events";
+import { cam, sentence, typeName } from "../lib/format";
 import { useRun } from "../lib/run";
-import { useWidth } from "../charts/charts";
-import { Chip, ErrorPanel, Loading } from "../components/ui";
+import { Legend, useWidth } from "../charts/charts";
+import { Info } from "../components/Info";
+import { CardHead, ErrorPanel, Loading } from "../components/ui";
 import { FrameBoxes } from "./FrameBoxes";
 
 const RULES: { key: string; type: string[]; what: string; color: string; shape: string }[] = [
-  { key: "appearance", type: ["object_appearance"], what: "a new track has been matched for long enough to be real, and was not there at the start", color: "var(--verified)", shape: "M0,-8 L8,7 L-8,7 Z" },
-  { key: "disappearance", type: ["object_disappearance"], what: "a confirmed track has gone unmatched for long enough that it is gone, not just hidden for a moment", color: "var(--alert)", shape: "M0,8 L8,-7 L-8,-7 Z" },
-  { key: "zone", type: ["zone_entry", "zone_exit"], what: "a track's bottom-centre (where it stands) crosses into or out of a marked zone and stays across for a few frames", color: "var(--series-1)", shape: "M-7,-7 H7 V7 H-7 Z" },
-  { key: "stationary", type: ["stationary_object"], what: "a track stays within a small, size-relative distance of one spot for long enough", color: "var(--tentative)", shape: "M0,-8 L8,0 L0,8 L-8,0 Z" },
+  { key: "appearance", type: ["object_appearance"], what: "a new object has been in view for a few frames, and was not there at the start", color: "var(--verified)", shape: "M0,-8 L8,7 L-8,7 Z" },
+  { key: "disappearance", type: ["object_disappearance"], what: "a tracked object has been out of view long enough to be gone, not just hidden for a moment", color: "var(--alert)", shape: "M0,8 L8,-7 L-8,-7 Z" },
+  { key: "zone", type: ["zone_entry", "zone_exit"], what: "an object crosses into or out of a marked zone and stays across for a few frames", color: "var(--series-1)", shape: "M-7,-7 H7 V7 H-7 Z" },
+  { key: "stationary", type: ["stationary_object"], what: "an object stays close to one spot for long enough", color: "var(--tentative)", shape: "M0,-8 L8,0 L0,8 L-8,0 Z" },
 ];
+/** Plain names for the settings; one without a name shows its key. */
+const SETTING: Record<string, string> = {
+  priority: "priority (lower is more urgent)", class_filter: "object classes", min_frames: "frames it must be seen in",
+  gone_after_frames: "frames unseen before it is gone", confirm_frames: "frames in a row on the new side",
+  dwell_s: "seconds it must stay still", eps_frac: "movement allowed (share of its box height)",
+};
 const ruleOf = (t: string) => RULES.find((r) => r.type.includes(t));
 
 function settings(cfg: Record<string, unknown>, key: string): [string, unknown][] {
@@ -37,9 +45,9 @@ function Lanes({ tracks, events, span }: { tracks: HowTrigger["tracks"]; events:
       <text className="title" x={W - m.r} y={H - 10} textAnchor="end">scene s</text>
       {tracks.map((t, i) => (
         <g key={t.track_id}>
-          <text x={m.l - 10} y={m.t + i * row + 16} textAnchor="end" style={{ fill: "var(--muted)", fontSize: 12, fontFamily: "var(--mono)" }}>
+          <text x={m.l - 10} y={m.t + i * row + 16} textAnchor="end" style={{ fill: "var(--text)" }}>
             #{t.track_id.split(":")[1]} {t.label}</text>
-          <rect x={x(t.t_first)} y={m.t + i * row + 6} width={Math.max(3, x(t.t_last) - x(t.t_first))} height={row - 12} rx={5} fill="var(--surface-3)" />
+          <rect x={x(t.t_first)} y={m.t + i * row + 6} width={Math.max(3, x(t.t_last) - x(t.t_first))} height={row - 12} fill="var(--surface-3)" />
         </g>
       ))}
       {events.map((e) => {
@@ -47,9 +55,9 @@ function Lanes({ tracks, events, span }: { tracks: HowTrigger["tracks"]; events:
         const i = e.tracks.map((t) => idx.get(t)).find((v) => v !== undefined);
         if (!r || i === undefined) return null;
         return (
-          <Link key={e.event_id} to={`/events/${e.event_id}`} aria-label={`${typeName(e.type)} at ${e.detected.toFixed(1)} s`}>
+          <Link key={e.event_id} to={`/events/${e.event_id}`} viewTransition aria-label={`${typeName(e.type)} at ${e.detected.toFixed(1)} s`}>
             <path d={r.shape} transform={`translate(${x(e.detected)},${m.t + i * row + row / 2})`} fill={r.color} stroke="var(--surface)" strokeWidth={1.5}>
-              <title>{`${typeName(e.type)} · fired at ${e.detected.toFixed(1)} s · spans ${e.t_start.toFixed(1)}–${e.t_end.toFixed(1)} s`}</title>
+              <title>{`${sentence(typeName(e.type))}, fired at ${e.detected.toFixed(1)} s, spans ${e.t_start.toFixed(1)} to ${e.t_end.toFixed(1)} s`}</title>
             </path>
           </Link>);
       })}
@@ -78,58 +86,59 @@ export default function Trigger() {
   const counts = RULES.map((r) => evs.filter((e) => r.type.includes(e.type)).length);
 
   return (
-    <div className="grid gap-4">
-      <div className="grid g2" data-reveal>
-        {RULES.map((r, i) => (
-          <div key={r.key} className="card tight">
-            <div className="headline mb-2">
-              <h3 style={{ margin: 0, display: "flex", gap: 10, alignItems: "center" }}>
-                <svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden><path d={r.shape} fill={r.color} /></svg>{r.key}</h3>
-              <span className="chips"><Chip kind="mono">{counts[i]} on {cam(c)}</Chip></span>
-            </div>
-            <p className="muted" style={{ margin: "0 0 8px" }}>Fires when {r.what}.</p>
-            <div className="chips">{settings(d.config, r.key).map(([k, v]) => <Chip key={k} kind="mono">{k}: {Array.isArray(v) ? (v.length ? v.join(",") : "any class") : String(v)}</Chip>)}</div>
-          </div>))}
-      </div>
-
-      <div className="card" data-reveal>
-        <div className="headline">
-          <h2 className="m-0">Every track on {cam(c)}, and what fired on it</h2>
-          <div className="viewtoggle" role="group" aria-label="Camera">
-            {cams.map((x) => <button key={x} aria-pressed={x === c} onClick={() => setCamera(x)}>{cam(x).toUpperCase()}</button>)}
-          </div>
+    <div className="grid">
+      <div>
+        <div className="grid g2">
+          {RULES.map((r, i) => (
+            <div key={r.key} className="card">
+              <div className="headline">
+                <h3 className="titled"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden="true"><path d={r.shape} fill={r.color} /></svg>
+                  {RULE_INFO[r.key].title}<Info e={RULE_INFO[r.key]} /></h3>
+                <span>{counts[i]} on {cam(c)}</span>
+              </div>
+              <p>Fires when {r.what}.</p>
+              {settings(d.config, r.key).map(([k, v]) => (
+                <div className="kv" key={k}><span>{SETTING[k] ?? k.replace(/_/g, " ")}</span>
+                  <b>{Array.isArray(v) ? (v.length ? v.join(", ") : "any") : String(v)}</b></div>))}
+            </div>))}
         </div>
-        {tracks.length ? <Lanes tracks={tracks} events={evs} span={span} /> : <p className="muted">No track is stored for this camera.</p>}
-        <p className="source">Bars: first to last observation of each track (tracks table). Marks: each candidate at the scene time its rule fired
-          (events.detected_unix); click one for the event. Every transition event spans event_window_s = {String(d.config.event_window_s)} s. Rules: {d.source};
-          code: agents/trigger_agent.py.</p>
+        <p className="source">Settings from {d.source}</p>
       </div>
 
-      {zones.length > 0 && <div className="split" data-reveal>
+      <div className="card">
+        <CardHead title={`Every track on ${cam(c)}, and what fired on it`} info={lanes(d.config.event_window_s)}>
+          <div className="viewtoggle" role="group" aria-label="Camera">
+            {cams.map((x) => <button key={x} aria-pressed={x === c} onClick={() => setCamera(x)}>{sentence(cam(x))}</button>)}
+          </div>
+        </CardHead>
+        {tracks.length ? <Lanes tracks={tracks} events={evs} span={span} /> : <p className="muted">No track is stored for this camera.</p>}
+        <p className="source">tracks and events of this run; click a mark to open its event</p>
+      </div>
+
+      {zones.length > 0 && <div className="split">
         <div className="card">
-          <h2>The zone on {cam(c)}</h2>
+          <CardHead title={`The zone on ${cam(c)}`} info={DESIGN.coordinates} />
+          <Legend items={[{ label: "inside the zone", color: "var(--video-person)" }, { label: "outside", color: "var(--video-other)" }]} />
           <FrameBoxes camera={c} frame={zoneFrame} have={run.frames[c]} size={run.src_size}
-                      tag={zoneEvent ? `${zoneEvent.t_start.toFixed(1)} s · track ${zoneEvent.tracks[0]}` : cam(c)}>
+                      tag={zoneEvent ? `${zoneEvent.t_start.toFixed(1)} s, track ${zoneEvent.tracks[0]}` : sentence(cam(c))}>
             {zones.map((z) => <polygon key={z.zone_id} points={z.polygon.map((p) => p.join(",")).join(" ")} fill="var(--video-person)" fillOpacity={0.14}
                                        stroke="var(--video-person)" strokeWidth={4} strokeDasharray="14 8" />)}
             {path?.points.map(([ts, px, py, inside], i) => (
               <circle key={i} cx={px} cy={py} r={ts <= (zoneEvent?.t_end ?? 0) ? 12 : 7} fill={inside ? "var(--video-person)" : "var(--video-other)"} stroke="var(--frame-bg)" strokeWidth={2}
                       opacity={ts <= (zoneEvent?.t_end ?? 0) ? 0.95 : 0.35} />))}
           </FrameBoxes>
+          <p className="source">Zone from the clip set, path from track_observations of this run</p>
         </div>
         <div className="card">
-          <h2>Inside or outside</h2>
-          {zones.map((z) => <p className="mt-0" key={z.zone_id}><b>{z.zone_id}</b>{z.name ? ` · ${z.name}` : ""}</p>)}
-          <p className="muted">Each dot is where the track stood in one frame: the bottom-centre of its box. <span className="swatch" style={{ background: "var(--video-person)" }} aria-hidden /> Blue is
-            inside the polygon, grey outside, by the same test the Trigger runs. A crossing counts after {String((d.config.zone as Record<string, unknown>)?.confirm_frames)} frames
-            on the new side, and only for a track first seen on the other side.</p>
+          <h2>One crossing</h2>
+          {zones.map((z) => <div className="kv" key={z.zone_id}><span>zone</span><b>{z.zone_id}{z.name ? `, ${z.name}` : ""}</b></div>)}
           {path && zoneEvent ? <>
             <div className="kv"><span>track</span><b>{zoneEvent.tracks[0]}</b></div>
-            <div className="kv"><span>frames outside, then inside</span><b>{path.points.filter((p) => !p[3]).length} · {path.points.filter((p) => p[3]).length}</b></div>
-            <div className="kv"><span>candidate</span><b><Link className="linkish" to={`/events/${zoneEvent.event_id}`}>{typeName(zoneEvent.type)} · {zoneEvent.t_start.toFixed(1)} s</Link></b></div>
-            <p className="muted">{zoneEvent.reason}</p>
-          </> : <p className="muted">No zone entry was fired on this camera.</p>}
-          <p className="source">Zone polygon: the clip set's scene (working-resolution pixels). Path: track_observations of this run.</p>
+            <div className="kv"><span>frames outside</span><b>{path.points.filter((p) => !p[3]).length}</b></div>
+            <div className="kv"><span>frames inside</span><b>{path.points.filter((p) => p[3]).length}</b></div>
+            <div className="kv"><span>event</span><b><Link className="linkish" to={`/events/${zoneEvent.event_id}`} viewTransition>{sentence(typeName(zoneEvent.type))} at {zoneEvent.t_start.toFixed(1)} s</Link></b></div>
+            <p className="mt-3 mb-0">{sentence(zoneEvent.reason)}</p>
+          </> : <p className="muted mt-3">No zone entry was fired on this camera.</p>}
         </div>
       </div>}
     </div>

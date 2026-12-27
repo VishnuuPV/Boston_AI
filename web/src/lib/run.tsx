@@ -89,10 +89,10 @@ export function useRun(): RunState {
 
 /** What the screen shows, in the words of CLAUDE.md: replay is never presented as live. */
 export function modeLabel(run: Run | undefined): { text: string; realtime: boolean } {
-  if (!run) return { text: "NO RUN", realtime: false };
-  const state = run.finished ? "" : run.interrupted ? " · STOPPED" : " · RUNNING";
-  if (run.playback_mode === "stepped") return { text: "STEPPED REPLAY" + state, realtime: false };
-  if (!run.live) return { text: "REALTIME REPLAY" + state, realtime: true }; // recorded SceneStates, paced at scene time
-  return { text: run.finished ? "REALTIME 1× · RECORDED" : run.interrupted ? "REALTIME 1× · STOPPED" : "REALTIME 1× · RECORDING",
+  if (!run) return { text: "No run", realtime: false };
+  const state = run.finished ? "" : run.interrupted ? ", stopped" : ", running";
+  if (run.playback_mode === "stepped") return { text: "Stepped replay" + state, realtime: false };
+  if (!run.live) return { text: "Realtime replay" + state, realtime: true }; // recorded SceneStates, paced at scene time
+  return { text: run.finished ? "Realtime 1×, recorded" : run.interrupted ? "Realtime 1×, stopped" : "Realtime 1×, recording",
            realtime: true };
 }

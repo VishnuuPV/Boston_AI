@@ -16,6 +16,9 @@ from pathlib import Path
 
 from config import PROJECT_ROOT, Settings
 from database.sqlite_repository import SqliteRepository, open_read_only
+from infrastructure.machine_condition import condition_text
+from infrastructure.scenestate_store import recorded_weights_subpath
+from services.ground_tracker import gid_key, gid_map
 
 AGENT_ORDER = ("perception", "trigger", "router", "reasoner", "verifier", "memory")
 
@@ -73,12 +76,7 @@ def run_info(repo: SqliteRepository, run_id: str) -> dict:
     models = [r[0] for r in repo.con.execute(
         "SELECT DISTINCT backend || ':' || model FROM reasoning_results r JOIN events e ON e.event_id = r.event_id "
         "WHERE e.run_id=? ORDER BY 1", (run_id,))]
-    if not cond:
-        condition = None
-    elif cond.get("controlled"):
-        condition = "controlled"
-    else:
-        condition = f"uncontrolled ({', '.join(cond.get('interfering') or [])} running)"
+    condition = condition_text(cond) if cond else None
     return {"run_id": run_id, "playback_mode": row["playback_mode"], "started_wall": row["started_wall"],
             "ended_wall": row["ended_wall"], "code_version": row["code_version"], "machine": machine,
             "condition": condition, "models": models, "fps": cfg.get("working_fps"),
@@ -87,25 +85,21 @@ def run_info(repo: SqliteRepository, run_id: str) -> dict:
             # Where the run's frames came from: `main.py live` decodes the video files at 1x (live_*); every other
             # run replays recorded SceneStates. replay_recorded_* runs also replay recorded model answers (D-063).
             "live": run_id.startswith("live_"), "recorded_answers": run_id.startswith("replay_recorded"),
-            "replay": art.get("replay"), "detector": _detector(art, cfg, run_id)}
+            "replay": art.get("replay"), "detector": _detector(art)}
 
 
-def _detector(art: dict, cfg: dict, run_id: str) -> str | None:
-    """The detector weights file a run's tracks came from (D-065), or None when nothing records it. Runs written
-    before Step 7 name no detector; their recording's meta.json does (no setting there means yolo11n.pt)."""
-    if art.get("detector"):
-        return str(art["detector"])
-    if run_id.startswith("live_"):
-        sub = cfg.get("weights_subpath")
-        return Path(sub).name if sub else None
+def _detector(art: dict) -> str | None:
+    """The detector weights file a run's tracks came from (D-065), or None when nothing records it. The run artifact
+    names it (a live run stores its whole detector profile); a replay written before Step 7 does not, but its
+    recording's meta.json does."""
+    det = art.get("detector")
+    if isinstance(det, dict):
+        det = det.get("weights")
+    if det:
+        return str(det)
     src = art.get("source_run")
-    if not src:
-        return None
-    meta = PROJECT_ROOT / src / "meta.json"
-    if not meta.is_file():
-        return None
-    sub = (json.loads(meta.read_text(encoding="utf-8")).get("config") or {}).get("weights_subpath") or "weights/yolo11n.pt"
-    return Path(sub).name
+    sub = recorded_weights_subpath(PROJECT_ROOT / src) if src else None
+    return Path(sub).name if sub else None
 
 
 def scene_t0(repo: SqliteRepository, run_id: str, fps: float) -> float | None:
@@ -132,8 +126,7 @@ def ground_tracks(repo: SqliteRepository, run_id: str) -> dict | None:
 
 def global_ids(repo: SqliteRepository, run_id: str) -> dict[str, str]:
     """Local track id -> floor-plane global id ("G3"); identity tentative. Empty when the run has no ground tracks."""
-    doc = ground_tracks(repo, run_id) or {}
-    return {m["track_id"]: g["gid"] for g in doc.get("global_tracks", []) for m in g.get("members", [])}
+    return gid_map(ground_tracks(repo, run_id))
 
 
 def events(repo: SqliteRepository, run_id: str, t0: float) -> list[dict]:
@@ -159,7 +152,7 @@ def events(repo: SqliteRepository, run_id: str, t0: float) -> list[dict]:
                     "t_end": te - t0, "detected": det - t0, "reason": reason, "priority": prio, "zone": zone,
                     "route": route, "reason_code": code, "model": model, "description": desc, "verdict": verdict,
                     "tracks": (objs or "").split(), "incident_id": inc,
-                    "global_ids": sorted({gids[t] for t in (objs or "").split() if t in gids}, key=lambda g: int(g[1:]))})
+                    "global_ids": sorted({gids[t] for t in (objs or "").split() if t in gids}, key=gid_key)})
     return out
 
 
@@ -176,8 +169,8 @@ def incidents(repo: SqliteRepository, run_id: str, t0: float) -> list[dict]:
     out = []
     for inc in repo.incidents(run_id):
         members = sorted((by_id[e] for e in inc.event_ids if e in by_id), key=lambda e: (e["t_start"], e["camera"]))
-        gids = sorted({g for e in members for g in e["global_ids"]}, key=lambda g: int(g[1:]))
-        out.append({"incident_id": inc.message_id, "identity_status": inc.identity_status.value,
+        gids = sorted({g for e in members for g in e["global_ids"]}, key=gid_key)
+        out.append({"incident_id": inc.incident_id, "identity_status": inc.identity_status.value,
                     "same_object": inc.same_object, "cameras": inc.camera_ids, "rationale": inc.rationale,
                     "events": members, "global_ids": gids})
     return out
@@ -200,7 +193,7 @@ def overlays(repo: SqliteRepository, run_id: str) -> dict[str, dict[int, list]]:
     return {c: dict(v) for c, v in out.items()}
 
 
-def frames_available(camera_ids: list[str], n: int | None = None) -> dict[str, int]:
+def frames_available(camera_ids: list[str]) -> dict[str, int]:
     """JPEG frames on disk per camera (main.py precompute); 0 when not extracted."""
     root = frames_dir()
     return {c: len(list((root / c).glob("*.jpg"))) if (root / c).is_dir() else 0 for c in camera_ids}

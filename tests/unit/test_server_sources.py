@@ -15,8 +15,11 @@ def report(data, name="live_vlm_x.json"):
 
 def test_condition_label_comes_from_the_report():
     assert report({"condition": {"controlled": True}}).condition == "controlled"
+    # screens name the kind of software, not the process (owner, 2026-12-10); the report keeps the names
     assert report({"condition": {"controlled": False, "interfering": ["brave", "code"]}}).condition == \
-        "uncontrolled (brave, code running)"
+        "uncontrolled (web browser and development tools running)"
+    assert report({"condition": {"controlled": False, "interfering": ["claude"]}}).condition == \
+        "uncontrolled (development tools running)"
     assert "predates TESTING.md 4a" in report({}).condition
 
 

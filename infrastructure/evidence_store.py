@@ -50,7 +50,6 @@ class VideoEvidenceStore(EvidenceStore):
         self.jpeg_quality = jpeg_quality
         self.persist_dir = persist_dir
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="evidence")
-        self.frames_loaded = 0
 
     def _path(self, ref: EvidenceRef) -> Path:
         return self.data_root / ref.uri
@@ -102,7 +101,6 @@ class VideoEvidenceStore(EvidenceStore):
         ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), self.jpeg_quality])
         if not ok:
             raise ValueError(f"JPEG encode failed for {ref.uri}#{ref.frame_index}")
-        self.frames_loaded += 1
         return buf.tobytes()
 
     async def load_jpegs(self, refs: Sequence[EvidenceRef], max_side_px: int) -> list[bytes]:

@@ -1,4 +1,4 @@
-"""Text contrast of the UI's colour tokens (Step 7, D-067): every text/background pair the screens use is at least
+"""Text contrast of the UI's colour tokens (D-067, D-069): every text/background pair the screens use is at least
 4.5:1 (WCAG 2.x AA for body text) in both themes. Reads the token values from web/src/styles/app.css itself."""
 from __future__ import annotations
 
@@ -12,9 +12,10 @@ CSS = Path(__file__).resolve().parents[2] / "web" / "src" / "styles" / "app.css"
 TEXT = ["text", "muted", "faint", "nm", "accent", "alert", "tentative", "verified"]
 GROUNDS = ["bg", "surface", "surface-2"]
 # coloured text on its own tinted chip background, and button text on the accent fill
-PAIRS = [("accent", "accent-soft"), ("alert", "alert-soft"), ("tentative", "tentative-soft"),
-         ("verified", "verified-soft"), ("on-accent", "accent"), ("text", "surface-3"), ("muted", "surface-3"),
-         ("text", "accent-soft")]
+PAIRS = [("alert", "alert-soft"), ("tentative", "tentative-soft"),
+         ("verified", "verified-soft"), ("on-accent", "accent"), ("on-accent", "accent-hover"), ("text", "surface-3"), ("muted", "surface-3"),
+         ("on-loop", "fast"), ("on-loop", "slow"), ("bar-text", "bar"), ("bar-muted", "bar"),
+         ("fast", "on-loop"), ("slow", "on-loop"), ("text", "sunken"), ("muted", "sunken")]
 # box labels drawn over video frames (same palette in both themes) on the label backing
 VIDEO = ["video-person", "video-stack", "video-pallet", "video-forklift", "video-robot", "video-other", "video-follow"]
 

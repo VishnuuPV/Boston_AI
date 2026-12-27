@@ -130,7 +130,7 @@ async def run_live(settings, video, detector, perception, slow: str, db=None) ->
     t = time.perf_counter()
     if recorder is not None:  # stated from the start; the full report replaces it at the end
         memory.put_artifact("run", {"mode": mode, "condition": condition.to_dict(), "machine": machine_profile(),
-                                    "in_progress": True})
+                                    "detector": detector_profile(detector), "in_progress": True})
         recorder.attach(bus, pipe.tracer, pipe.status)
         recorder.start()
     try:

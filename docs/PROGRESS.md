@@ -3,8 +3,64 @@
 Read this first when resuming. Update at the end of every step.
 Numbering: **Review Phase 2** is the presentation we are building toward; **build Phase N** refers to
 `docs/PHASES.md`; the current plan is numbered **Steps 0-6** (Step 0 bootstrap, 1 build Phase 5, 2 build
-Phase 6, 3 measurements, 4 Operations front end, 4b the React rebuild and clean-up, 5 visualizer (all ten chapters built), 6 demo readiness (built), 7 detector, floor-plane tracking and formal UI (built)).
+Phase 6, 3 measurements, 4 Operations front end, 4b the React rebuild and clean-up, 5 visualizer (all ten chapters built), 6 demo readiness (built), 7 detector, floor-plane tracking and formal UI (built), 8 transit-signage design, pop-ups and guided tour (built)).
 Git: no commits, the owner commits.
+
+## Review Phase 2, Step 8: transit-signage design, pop-ups, guided tour, dead code (2026-12-27). Status: built, tested, checked in the browser; nothing committed
+
+Owner request: a proper theme that does not look AI-made, pop-ups instead of text everywhere, smooth motion, dead code
+removed, and pages a teacher can follow without losing the technical depth. Decision: D-069.
+
+### What changed
+- **Look** (`web/src/styles/app.css`, `components/`): the site is built like transit signs. Blue = fast loop, plum = slow
+  loop, nothing else uses them. `components/LineMap.tsx` draws the six agents as stations; it heads Pipeline, shows how
+  far an event travelled on its page, and is the navigation of System design (`/how/<section>`).
+- **Pop-ups** (`components/Info.tsx`, texts in `lib/explain/`): a plain explanation first, "Technical detail" below it.
+- **Guided tour** (`components/Tour.tsx`, `lib/tour.ts`): nine stops over the real pages; Next, Back, arrow keys, Escape.
+- **Motion** (`lib/motion.ts`): the line map draws itself, the tour outline glides, alerts arrive with the playhead, pages
+  cross-fade. No measured number is animated.
+- **Charts**: labels no longer overprint or leave the drawing at phone width; the detector chart's bars are numbered and
+  match its table.
+- **API**: `/api/reports/perception` rows carry `weights`, `imgsz` and `working_fps`.
+
+### Bugs found and fixed
+- **"Open the incident" led to "No such incident"** for every event. `server/data/db.py` and `how.py` listed incidents
+  under the message envelope's id, not `incident_id`. The fixture has no incidents, so no test saw it. New test:
+  `test_an_events_incident_link_leads_to_a_listed_incident` (failed before the fix, passes after).
+- **Typed-in text that had become wrong**: "a diagnosed 0/1" (Across cameras) now reads the score report; "YOLO11n" and
+  "20 images/s" now come from the run and its reports; "Memory writes every message" now says what it stores.
+- **The incident timeline** drew a hand-off between every pair of events. The time, distance and speed now stand once, where
+  the timeline turns from leaving to arriving; other joins say "Same hand-off, seen by another camera".
+
+- **A read-only review of old against new pages** found claims that said too much, now corrected against the code: a G number
+  is "probably" one person (the identity report shows one number covering two people); links use class, time and distance,
+  never zone (also corrected in `DEMO_SCRIPT.md` and `EVALUATION.md`); hand-off distance is in calibration units, not metres;
+  a more urgent request can replace a waiting one. Back on the page, not only in a pop-up: TENTATIVE on the camera wall, the
+  map's source, how many recorded answers were used, and "no speed ranking is claimed" under the model bench.
+- **Keyboard**: Space on "Technical detail" no longer plays the video; the tour's arrow keys wait while a pop-up is open; ending the
+  tour returns focus to its button; the Cameras/Map switch stays when a request fails.
+
+### Where new code meets old
+`Info({ e: Explain, children? })`, `Pop({ className, label?, name?, trigger, children })`, `LineMap`, `Tour({ onEnd })`,
+`tourStops(t: number | null): Stop[]`, `glide(el, box)`, `db.frames_available(camera_ids)` (one argument fewer).
+
+### Dead code removed (each one searched for in code, tests, docs and config first)
+`reports.machines`, `how.SKIP_FIRST`, `orchestrator._last_trigger_state`, `VideoEvidenceStore.frames_loaded`,
+`TrackLife.frames_seen`, the unused argument of `db.frames_available`, `app.state.started`; in `web/`: `SectionTitle`, `sec`,
+`shortId`, `invalidate`, `useReveal`, `slideIn`, unused styles and colours, the Inter and JetBrains Mono files.
+**Kept although nothing reads it**: `Settings.evidence_dir` (D-060 keeps it for planned work).
+
+### Tests
+Full run: 475 passed, 1 expected failure (D-050). Type check and build clean. New: `tests/unit/test_web_copy.py`
+(explanations and tour texts quote no result or model name; every tour stop exists on a page; the camera wall marks its
+G numbers TENTATIVE), more pairs in
+`test_contrast.py`, `test_perception_rows_name_the_detector_that_was_measured`, and the incident link test above.
+
+### Does not work / not done
+- `VS_LOG_LEVEL` is documented in `.env.example` but nothing reads it (found while looking for dead code; not changed).
+- Not checked: Windows, a real projector, the operating system's "reduce motion" setting. No controlled run was made.
+- The Impeccable design checker ran in a reduced mode (its HTML parser is missing): it reported nothing, but it did not
+  check contrast or custom properties. Contrast is covered by `test_contrast.py`.
 
 ## Review Phase 2, Step 7: YOLOE detector, floor-plane tracking, formal UI (2026-12-08). Status: built, tested, checked in the browser; nothing committed
 
@@ -86,6 +142,41 @@ The site map has switches for ground points, floor-plane tracks (G) and incident
 extent does not change when a layer is hidden). With 16 incident links the G tracks were hard to read; hiding the
 links fixes that. Checked in the browser at 1920×1080. The web bundle (537 kB, 169 kB gzip) was left in one piece:
 `vite.config.ts` sets the warning limit at 900 kB, and it is served from localhost.
+
+### Code cleanup (review of the Step 7 diff for reuse, simplification, efficiency)
+- **One answer to "which weights made this recording"**: `infrastructure/scenestate_store.recorded_weights_subpath`
+  (None without meta.json; no setting means `weights/yolo11n.pt`). It replaces four copies in `main.py`, `server/app.py`,
+  `server/data/db.py` and `main._identity`. The How page's Perception chapter now uses it too, so an old recording
+  shows `yolo11n.pt` there, as every other page already did, instead of nothing.
+- **Bug fixed, with a test**: a finished live run stores its detector as a profile dict, and the status bar would
+  have shown that dict as text. `db._detector` now reads its `weights`. The live run also records the profile from its
+  first artifact, so the `live_` special case and the config fallback are gone. No stored run was affected (none
+  had the dict yet). Test: `test_detector_named_from_artifact_then_recording_meta`.
+- `GroundTracker.to_artifact`, `gid_key` and `gid_map` replace two hand-built ground-track records, four G-id sort
+  lambdas and two track-to-G-id maps. `main.py identity` reuses the score-report, prediction and answer-key loaders and
+  takes the mode from the recording's meta.json instead of the folder name. Checks: both identity reports regenerate
+  identical, and `ground_tracks.json` regenerates byte-identical (the prediction folder was then restored from a backup).
+- Web: dead CSS removed (`a.glow`, `.stack`, `.select`, `.gids`, the first-letter patch); shared `GidChips` and
+  `SwatchToggle`; one `sentence()` helper for titles instead of CSS capitalisation; typed `VIDEO_TOKENS`. The Floor
+  map's layer switches carry the legend swatches, so the separate legend row is gone.
+- Not done, on purpose: caching artifact parses (no measurable gain at this size); reading class names without
+  loading the model (it would separate the labels from the actual weights); merging older incident builders (outside
+  this diff).
+- Tests 462 passed, 1 xfailed (D-050); typecheck and build pass; checked in the browser (player switches, map
+  switches, incident G-id chips).
+
+### Name and wording (owner, 2026-12-10)
+- The dashboard is now **Multi-Camera Analytics / Warehouse 026** (header, browser tab, terminal start lines).
+- Pages: Floor → **Overview**, Ask → **Query**, Agents → **Pipeline**, Scoreboard → **Evaluation**, How it works →
+  **System design** (sections, not chapters). Incidents is unchanged. URL paths are unchanged (`/scoreboard`, `/ask`,
+  `/agents`, `/how`), so existing links and the demo script's routes still work. Projector → **Presentation mode**.
+- Screens name the kind of software that made a run uncontrolled ("development tools", "web browser"), not the
+  process; the reports and the database keep the process names. `machine_condition.condition_text` replaces two copies.
+- Evaluation findings: the D-numbers left the card headers and sit in each card's "Design decisions" source panel.
+- Skipped events show plain reasons ("skipped: track too uncertain") from one shared map (`format.reasonText`, which
+  the Triage section already used), not codes. The System design page still names the stored codes where it explains them.
+- Checked in the browser: no "claude", old page name or raw reason code on any page, the incident detail or the
+  event detail, except that System design explanation. Tests 462 passed, 1 xfailed (D-050); typecheck and build pass.
 
 ### Does not work / not done
 - Run live in the app was not pressed with YOLOE; `main.py live` was run instead (above).

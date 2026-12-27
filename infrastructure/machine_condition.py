@@ -119,6 +119,18 @@ def interfering_processes(names: list[str] | None = None, *, browsers=BROWSERS, 
     return sorted(found)
 
 
+def condition_text(condition: dict) -> str:
+    """The run condition for a screen: "controlled", or "uncontrolled (<kinds> running)" naming the kind of
+    software (web browser, development tools) rather than the process. The stored record keeps the process names."""
+    if condition.get("controlled"):
+        return "controlled"
+    names = condition.get("interfering") or []
+    kinds = [k for k, group in (("web browser", BROWSERS), ("development tools", IDES)) if any(n in group for n in names)]
+    if any(n not in BROWSERS and n not in IDES for n in names):
+        kinds.append("other software")
+    return f"uncontrolled ({' and '.join(kinds)} running)" if kinds else "uncontrolled"
+
+
 def _normalise(name: str) -> str:
     """'Code.exe' -> 'code'; 'Google Chrome Helper (Renderer)' -> 'google chrome'."""
     return _HELPER.sub("", name.lower().removesuffix(".exe").strip())

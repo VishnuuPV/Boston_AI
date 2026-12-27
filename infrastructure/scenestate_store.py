@@ -63,6 +63,18 @@ def read_meta(run_dir: Path) -> dict[str, object]:
     return json.loads((Path(run_dir) / META).read_text(encoding="utf-8"))
 
 
+DEFAULT_WEIGHTS = "weights/yolo11n.pt"
+
+
+def recorded_weights_subpath(run_dir: Path) -> str | None:
+    """The weights (relative to the data root) a recorded run was made with, from its meta.json (D-065). Runs
+    recorded before the setting was stored came from yolo11n.pt. None when the run has no meta.json."""
+    path = Path(run_dir) / META
+    if not path.is_file():
+        return None
+    return (json.loads(path.read_text(encoding="utf-8")).get("config") or {}).get("weights_subpath") or DEFAULT_WEIGHTS
+
+
 def read_run(run_dir: Path) -> dict[str, list[SceneState]]:
     """Per camera, the SceneStates in frame order. Raises on any invalid line."""
     out: dict[str, list[SceneState]] = {}

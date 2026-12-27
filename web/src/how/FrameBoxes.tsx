@@ -1,9 +1,9 @@
 // One stored player frame with boxes, polygons or points drawn over it in working-resolution pixels (the run's
-// src_size). Used by chapters 3 (perception) and 4 (trigger zone).
+// src_size). Used by the Perception and Trigger sections.
 import type { ReactNode } from "react";
 import { frameUrl } from "../lib/format";
 
-export interface DrawBox { x1: number; y1: number; x2: number; y2: number; label: string; color: string; dashed?: boolean }
+interface DrawBox { x1: number; y1: number; x2: number; y2: number; label: string; color: string; dashed?: boolean }
 
 export function FrameBoxes({ camera, frame, have, size, boxes = [], tag, children }: {
   camera: string; frame: number; have: number | undefined; size: [number, number]; boxes?: DrawBox[]; tag?: string;

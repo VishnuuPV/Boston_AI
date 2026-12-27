@@ -15,6 +15,7 @@ from pathlib import Path
 
 from database.sqlite_repository import SqliteRepository
 from infrastructure.event_bus import CHANNELS
+from infrastructure.scenestate_store import recorded_weights_subpath
 
 AGENTS = ("perception", "trigger", "router", "reasoner", "verifier", "memory")
 FILES = {
@@ -22,7 +23,6 @@ FILES = {
     "router": "agents/router_agent.py", "reasoner": "agents/reasoner_agent.py",
     "verifier": "agents/verifier_agent.py", "memory": "agents/memory_agent.py",
 }
-SKIP_FIRST = ("stale", "low_track_quality", "coalesced", "no_backend")
 
 
 # ------------------------------------------------------------------------------------------------ topology
@@ -285,7 +285,7 @@ def perception(repo: SqliteRepository, run_id: str, camera: str, frame: int, fps
         if meta_path.is_file():
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             cfg, args = meta.get("config") or {}, meta.get("args") or {}
-            out["detector"] = {"weights": Path(cfg.get("weights_subpath") or "").name or None,
+            out["detector"] = {"weights": Path(recorded_weights_subpath(src) or "").name or None,
                                "imgsz": args.get("imgsz", cfg.get("detector_imgsz")), "conf": cfg.get("detector_conf"),
                                "device": args.get("device", cfg.get("detector_device")),
                                "tracker": Path(meta.get("tracker_config_path") or "").name or None,
@@ -401,6 +401,6 @@ def correlation(repo: SqliteRepository, run_id: str) -> dict:
     incs = []
     for inc in repo.incidents(run_id):
         m = _RATIONALE.search(inc.rationale)
-        incs.append({"incident_id": inc.message_id, "rationale": inc.rationale, "identity_status": inc.identity_status.value,
+        incs.append({"incident_id": inc.incident_id, "rationale": inc.rationale, "identity_status": inc.identity_status.value,
                      "gap_s": float(m.group(1)) if m else None, "distance": float(m.group(2)) if m else None})
     return {"config": OneToOneConfig().model_dump(), "incidents": incs, "source": "services/correlation.py OneToOneConfig"}

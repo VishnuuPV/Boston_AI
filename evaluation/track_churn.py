@@ -26,7 +26,6 @@ class TrackLife:
     label: str  # most frequent label over the track's life
     first_unix: float
     last_unix: float
-    frames_seen: int
 
     def span_s(self, fps: float) -> float:
         return self.last_unix - self.first_unix + 1.0 / fps
@@ -53,14 +52,12 @@ def track_lives(states: Iterable[SceneState]) -> list[TrackLife]:
     labels: dict[str, Counter[str]] = defaultdict(Counter)
     first: dict[str, float] = {}
     last: dict[str, float] = {}
-    seen: Counter[str] = Counter()
     for s in states:
         for t in s.tracks:
             labels[t.track_id][t.label] += 1
             first.setdefault(t.track_id, s.timestamp_unix)
             last[t.track_id] = s.timestamp_unix
-            seen[t.track_id] += 1
-    return [TrackLife(tid, labels[tid].most_common(1)[0][0], first[tid], last[tid], seen[tid]) for tid in first]
+    return [TrackLife(tid, labels[tid].most_common(1)[0][0], first[tid], last[tid]) for tid in first]
 
 
 def camera_churn(camera_id: str, states: list[SceneState], *, fps: float, short_s: float = 1.0,

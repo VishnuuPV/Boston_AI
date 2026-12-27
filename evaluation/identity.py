@@ -13,6 +13,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 
+from services.ground_tracker import gid_key
+
 
 def identity_consistency(matches: Iterable[tuple[str, str | None]], subjects: Mapping[str, list[str]],
                          gid_of: Mapping[str, str]) -> dict:
@@ -32,14 +34,10 @@ def identity_consistency(matches: Iterable[tuple[str, str | None]], subjects: Ma
         counted = Counter(g for g in gids if g is not None)
         top, k = (counted.most_common(1)[0] if counted else (None, 0))
         rows.append({"subject": subject, "events_matched": len(gids), "k_in_one_global_id": k, "most_common_gid": top,
-                     "global_ids": sorted(counted, key=_gid_order), "no_global_id": sum(g is None for g in gids)})
-    shared = {g: sorted(s) for g, s in sorted(holders.items(), key=lambda kv: _gid_order(kv[0])) if len(s) > 1}
+                     "global_ids": sorted(counted, key=gid_key), "no_global_id": sum(g is None for g in gids)})
+    shared = {g: sorted(s) for g, s in sorted(holders.items(), key=lambda kv: gid_key(kv[0])) if len(s) > 1}
     return {"subjects": rows, "global_ids_with_several_subjects": shared,
             "identity_status": "tentative", "note": "the scorer matches by time and camera, not identity"}
-
-
-def _gid_order(g: str) -> int:
-    return int(g[1:]) if g[1:].isdigit() else 10**9
 
 
 def text(result: dict) -> str:

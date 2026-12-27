@@ -56,6 +56,20 @@ class GroundTrackerConfig(BaseModel):
     bottom_margin_px: float = Field(default=2.0, ge=0, description="a box this close to the image bottom is cut off")
 
 
+def gid_key(gid: str) -> int:
+    """Sort key for global ids: G2 before G10; anything not shaped like one sorts last."""
+    return int(gid[1:]) if gid[1:].isdigit() else 10**9
+
+
+def gid_map(doc: Mapping | None) -> dict[str, str]:
+    """Local track id -> global id, from a stored ground-tracks document (GroundTracker.to_artifact)."""
+    return {m["track_id"]: g["gid"] for g in (doc or {}).get("global_tracks", []) for m in g.get("members", [])}
+
+
+def _mean(pts: Sequence[tuple[float, float]]) -> tuple[float, float]:
+    return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+
+
 @dataclass(frozen=True)
 class Sighting:
     """One active per-camera track at one instant, put on the floor."""
@@ -170,7 +184,7 @@ class GroundTracker:
         def position(gid: str) -> tuple[float, float] | None:
             pts = [s.xy for s in here.get(gid, []) if s.reliable] or [s.xy for s in here.get(gid, [])]
             if pts:
-                return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+                return _mean(pts)
             return self.tracks[gid].last_xy
 
         # 2. new local tracks, one camera at a time: join a global track that is here (same spot, same moment) or
@@ -229,7 +243,7 @@ class GroundTracker:
         return True
 
     def _merge(self, t: float, here: Mapping[str, list[Sighting]]) -> None:
-        now = sorted((gid for gid, ss in here.items() if ss and gid in self.tracks), key=lambda g: int(g[1:]))
+        now = sorted((gid for gid, ss in here.items() if ss and gid in self.tracks), key=gid_key)
         seen: set[tuple[str, str]] = set()
         for i, ga in enumerate(now):
             for gb in now[i + 1:]:
@@ -253,7 +267,7 @@ class GroundTracker:
         pts: dict[float, list[tuple[float, float]]] = defaultdict(list)
         for t, x, y in (*keep.path, *gone.path):
             pts[t].append((x, y))
-        keep.path = [(t, sum(p[0] for p in v) / len(v), sum(p[1] for p in v) / len(v)) for t, v in sorted(pts.items())]
+        keep.path = [(t, *_mean(v)) for t, v in sorted(pts.items())]
         if gone.last_t >= keep.last_t:
             keep.last_t, keep.last_xy = gone.last_t, gone.last_xy
         del self.tracks[gone.gid]
@@ -270,6 +284,12 @@ class GroundTracker:
                 "joined_fragments": sum(len(g.members) - len({m.camera_id for m in g.members.values()})
                                         for g in gs),
                 "splits": self.splits, "merges": self.merges}
+
+    def to_artifact(self, t0: float = 0.0) -> dict[str, object]:
+        """What is stored for a run (ground_tracks.json, the ground_tracks run artifact); identity tentative."""
+        return {"summary": self.summary(), "config": self.cfg.model_dump(),
+                "identity_status": IdentityStatus.TENTATIVE.value,
+                "global_tracks": [g.to_dict(t0) for g in self.global_tracks()]}
 
 
 # ---------------------------------------------------------------------- inputs
@@ -341,7 +361,7 @@ class GroundTrackCorrelator:
             if gid is not None:
                 by_gid[gid]["dep" if c.event_type is EventType.OBJECT_DISAPPEARANCE else "arr"].append(r)
         incidents = []
-        for gid in sorted(by_gid, key=lambda g: int(g[1:])):
+        for gid in sorted(by_gid, key=gid_key):
             deps, arrs = self._clusters(by_gid[gid]["dep"]), self._clusters(by_gid[gid]["arr"])
             used: set[int] = set()
             for d in deps:

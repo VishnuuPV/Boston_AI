@@ -15,7 +15,7 @@ import Scoreboard from "./routes/Scoreboard";
 import HowScreen from "./routes/How";
 
 function NotFound() {
-  return <Empty title="Page not found">There is no screen at this address. <Link className="linkish" to="/">Back to the floor</Link></Empty>;
+  return <Empty title="Page not found">There is no page at this address. <Link className="linkish" to="/">Go to Overview</Link></Empty>;
 }
 
 const router = createBrowserRouter([
@@ -31,7 +31,7 @@ const router = createBrowserRouter([
       { path: "agents", element: <AgentsScreen /> },
       { path: "scoreboard", element: <Scoreboard /> },
       { path: "how", element: <HowScreen /> },
-      { path: "how/:chapter", element: <HowScreen /> },
+      { path: "how/:section", element: <HowScreen /> },
       { path: "*", element: <NotFound /> },
     ],
   },

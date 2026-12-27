@@ -32,6 +32,8 @@ def perception_rows(reports_dir: Path) -> list[dict]:
         det = rep.get("detect_batch_ms") or {}
         cams = rep.get("cameras") or []
         rows.append({**_common(r), "mode": rep.get("mode"), "device": rep.get("device"),
+                     "weights": rep.get("weights"), "imgsz": rep.get("imgsz"),
+                     "working_fps": (r.data.get("config") or {}).get("working_fps"),
                      "torch_threads": rep.get("torch_threads"), "batches": rep.get("batches_total"),
                      "detect_p50_ms": det.get("p50"), "detect_p99_ms": det.get("p99"), "detect_n": det.get("n"),
                      "images_per_s": rep.get("aggregate_end_to_end_images_per_s"),
@@ -83,8 +85,3 @@ def bench_rows(reports_dir: Path) -> list[dict]:
                      "warm_p50_ms": s.get("warm_backend_ms_p50"), "warm_min_ms": s.get("warm_backend_ms_min"),
                      "warm_max_ms": s.get("warm_backend_ms_max"), "ollama_rss_mb_peak": s.get("ollama_rss_mb_peak")})
     return rows
-
-
-def machines(*row_lists: list[dict]) -> list[str]:
-    """Distinct machine labels among the reports found on this machine."""
-    return sorted({r["machine"] for rows in row_lists for r in rows if r["machine"]})

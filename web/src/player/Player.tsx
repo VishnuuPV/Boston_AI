@@ -1,20 +1,23 @@
 // Synchronised 2×2 canvas player (port of the Step 4 player): JPEG frames at the working rate (5 fps, frame-exact),
 // stored track boxes drawn on top. Seek, speed, class toggles, click a box to follow its track; space plays,
 // arrows step. Frames come from `main.py precompute`; a camera without frames shows boxes on black and says so.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Overlays } from "../lib/api";
 import { frameUrl } from "../lib/format";
-import { classToken, useThemeColors } from "../lib/theme";
+import { Icon } from "../components/Icon";
+import { Info } from "../components/Info";
+import { SwatchToggle, Tentative } from "../components/ui";
+import { OVERVIEW } from "../lib/explain/overview";
+import { classToken, useThemeColors, VIDEO_TOKENS } from "../lib/theme";
 
-const TOKENS = ["video-person", "video-stack", "video-pallet", "video-forklift", "video-robot", "video-other", "video-follow", "video-scrim"] as const;
 const DRAW_W = 960, DRAW_H = 540;
 
 /** A request to jump: `id` changes on every request so the same frame can be sought twice. */
 export interface Seek { frame: number; follow: string[]; id: number; play?: boolean }
 
-export default function Player({ cams, frames, overlays, fps, srcSize, seek, onFrame }: {
+export default function Player({ cams, frames, overlays, fps, srcSize, seek, onFrame, tools }: {
   cams: string[]; frames: Record<string, number>; overlays: Overlays; fps: number; srcSize: [number, number];
-  seek?: Seek; onFrame?: (f: number) => void;
+  seek?: Seek; onFrame?: (f: number) => void; tools?: ReactNode;
 }) {
   const n = Math.max(1, ...Object.values(frames), ...cams.map((c) => Math.max(0, ...Object.keys(overlays[c] ?? {}).map(Number)) + 1));
   const clamp = (f: number) => Math.min(Math.max(0, Math.round(f)), n - 1);
@@ -23,12 +26,13 @@ export default function Player({ cams, frames, overlays, fps, srcSize, seek, onF
   const [speed, setSpeed] = useState(1);
   const [highlight, setHighlight] = useState<Set<string>>(new Set(seek?.follow ?? []));
   const labels = useMemo(() => [...new Set(cams.flatMap((c) => Object.values(overlays[c] ?? {}).flat().map((b) => b[1])))].sort(), [cams, overlays]);
+  const hasGids = useMemo(() => cams.some((c) => Object.values(overlays[c] ?? {}).some((bs) => bs.some((b) => b[7]))), [cams, overlays]);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const canvases = useRef<(HTMLCanvasElement | null)[]>([]);
   const images = useRef<Map<string, HTMLImageElement>>(new Map());
   const [, force] = useState(0);
-  const col = useThemeColors(TOKENS);
-  const colour = (label: string) => col[classToken(label) as (typeof TOKENS)[number]];
+  const col = useThemeColors(VIDEO_TOKENS);
+  const colour = (label: string) => col[classToken(label)];
 
   useEffect(() => {
     if (!seek) return;
@@ -67,8 +71,8 @@ export default function Player({ cams, frames, overlays, fps, srcSize, seek, onF
         c.setLineDash(b[6] === "lost" ? [6, 5] : []);
         c.strokeRect(b[2] * sx, b[3] * sy, (b[4] - b[2]) * sx, (b[5] - b[3]) * sy);
         c.setLineDash([]);
-        const txt = b[7] ? `${b[7]} · ${b[1]} ${b[0]}` : `${b[1]} ${b[0]}`; // global id first (D-066, tentative)
-        c.font = "600 15px 'JetBrains Mono', monospace";
+        const txt = b[7] ? `${b[7]}  ${b[1]} ${b[0]}` : `${b[1]} ${b[0]}`; // global id first (D-066, tentative)
+        c.font = "600 17px Overpass, sans-serif";
         const w = c.measureText(txt).width + 10;
         c.fillStyle = col["video-scrim"]; c.fillRect(b[2] * sx, Math.max(0, b[3] * sy - 22), w, 21);
         c.fillStyle = c.strokeStyle as string; c.fillText(txt, b[2] * sx + 5, Math.max(15, b[3] * sy - 6));
@@ -99,8 +103,9 @@ export default function Player({ cams, frames, overlays, fps, srcSize, seek, onF
   // keys
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector(":popover-open, dialog[open]")) return; // Space there opens "Technical detail"
       const tag = (e.target as HTMLElement).tagName;
-      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || (tag === "BUTTON" && e.code === "Space")) return;
       if (e.code === "Space") { e.preventDefault(); setPlaying((p) => !p); }
       if (e.code === "ArrowRight") setFrame((f) => Math.min(n - 1, f + 1));
       if (e.code === "ArrowLeft") setFrame((f) => Math.max(0, f - 1));
@@ -121,37 +126,36 @@ export default function Player({ cams, frames, overlays, fps, srcSize, seek, onF
   const missing = cams.filter((c) => !frames[c]);
   return (
     <div className="player" role="region" aria-label="Synchronised camera player">
-      <div className="tiles">
+      <div className="tiles" data-tour="boxes">
         {cams.map((cam, k) => (
           <div className="tile" key={cam}>
             <canvas ref={(el) => { canvases.current[k] = el; }} width={DRAW_W} height={DRAW_H} onClick={(e) => click(k, e)}
                     role="img" aria-label={`${cam} frame ${frame} with track boxes`} />
-            <span className="tag">{cam}</span>
+            <span className="tag">{cam.replace("_", " ")}</span>
           </div>
         ))}
       </div>
-      <div className="bar">
-        <button className="btn primary" onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Pause" : "Play"}>
-          {playing ? "Pause" : "Play"}</button>
-        <input type="range" min={0} max={n - 1} value={frame} aria-label="Frame"
-               onChange={(e) => { setFrame(+e.target.value); }} />
-        <span className="clock">t = {(frame / fps).toFixed(1)} s · frame {frame}/{n - 1}</span>
-        <select value={speed} onChange={(e) => setSpeed(+e.target.value)} aria-label="Playback speed">
-          <option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option>
-        </select>
+      <div className="under">
+        <div className="bar">
+          <button className="btn primary" onClick={() => setPlaying((p) => !p)}><Icon name={playing ? "pause" : "play"} />{playing ? "Pause" : "Play"}</button>
+          <input type="range" min={0} max={n - 1} value={frame} aria-label="Frame"
+                 onChange={(e) => { setFrame(+e.target.value); }} />
+          <span className="clock">{(frame / fps).toFixed(1)} s, frame {frame}</span>
+          <select value={speed} onChange={(e) => setSpeed(+e.target.value)} aria-label="Playback speed">
+            <option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option>
+          </select>
+          {tools}<Info e={OVERVIEW.player} />
+        </div>
+        <div className="cluster mt-3">
+          {labels.map((l) => (
+            <SwatchToggle key={l} on={!hidden.has(l)} label={l} colors={[`var(--${classToken(l)})`]}
+                          onClick={() => setHidden((h) => { const s = new Set(h); s.has(l) ? s.delete(l) : s.add(l); return s; })} />
+          ))}
+          {hasGids && <span className="titled fs-sm">G numbers<Tentative /></span>}
+          <span className="muted fs-sm">{highlight.size > 0 ? `Following ${[...highlight].join(", ")}` : "Click a box to follow it"}</span>
+        </div>
+        {missing.length > 0 && <p className="source">No frames extracted for {missing.join(", ")} (main.py precompute): boxes only.</p>}
       </div>
-      <div className="chips classes mt-3">
-        {labels.map((l) => (
-          <button key={l} className="btn" aria-pressed={!hidden.has(l)} title={hidden.has(l) ? `Show ${l}` : `Hide ${l}`}
-                  onClick={() => setHidden((h) => { const s = new Set(h); s.has(l) ? s.delete(l) : s.add(l); return s; })}>
-            <i className="swatch" style={{ background: `var(--${classToken(l)})` }} aria-hidden />{l}</button>
-        ))}
-        {highlight.size > 0 && <span className="chip accent">following {[...highlight].join(", ")}</span>}
-      </div>
-      <p className="source mb-0">
-        {missing.length ? `No frames extracted for ${missing.join(", ")} (main.py precompute): boxes only. ` : ""}
-        Boxes are the tracks stored for this run (dashed = lost); G ids are floor-plane tracks, identity tentative. Click a box to follow it · space plays · ← → step.
-      </p>
     </div>
   );
 }

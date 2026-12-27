@@ -93,7 +93,47 @@ def test_perception_and_bench_rows_without_figures_are_none(tmp_path):
     (p,), (b,) = reports.perception_rows(tmp_path), reports.bench_rows(tmp_path)
     assert p["device"] == "cpu" and p["detect_p50_ms"] is None and p["images_per_s"] is None
     assert b["model"] == "x" and b["warm_p50_ms"] is None and b["n_ok"] is None
-    assert reports.machines([p], [b]) == []
+
+
+def test_an_events_incident_link_leads_to_a_listed_incident(tmp_path):
+    """The event page links to /incidents/<incident_id>; that id must be one the incident list serves. The server used
+    the message envelope's id in the list, so every such link led to "No such incident"."""
+    import sqlite3
+
+    from database.sqlite_repository import SqliteRepository
+    from models.messages import AgentName, IdentityStatus, IncidentRecord
+    from server.data import how
+
+    copy = tmp_path / "copy.db"
+    src, dst = sqlite3.connect(f"file:{FIXTURE}?mode=ro", uri=True), sqlite3.connect(copy)
+    src.backup(dst)
+    src.close()
+    dst.close()
+    r = SqliteRepository(copy)
+    try:
+        run = r.latest_run()
+        a, b = db.events(r, run, 0.0)[:2]
+        r.insert_incident(run, IncidentRecord(
+            camera_id=a["camera"], timestamp_unix=a["t_start"], source_agent=AgentName.CORRELATION,
+            event_ids=[a["event_id"], b["event_id"]], camera_ids=sorted({a["camera"], b["camera"]}), same_object=True,
+            identity_status=IdentityStatus.TENTATIVE, rationale="test"))
+        linked = {e["event_id"]: e["incident_id"] for e in db.events(r, run, 0.0) if e["incident_id"]}
+        listed = {i["incident_id"]: {e["event_id"] for e in i["events"]} for i in db.incidents(r, run, 0.0)}
+        assert set(linked) == {a["event_id"], b["event_id"]}
+        assert all(event in listed.get(inc, ()) for event, inc in linked.items())
+        assert {i["incident_id"] for i in how.correlation(r, run)["incidents"]} == set(listed)
+    finally:
+        r.close()
+
+
+def test_perception_rows_name_the_detector_that_was_measured(tmp_path):
+    """The Speed table holds rows of different detectors, so each row carries its own weights, size and frame rate."""
+    _write(tmp_path, "perception_stepped_cpu_20260101-000000.json", {
+        "report": {"device": "cpu", "weights": "a.pt", "imgsz": 640}, "config": {"working_fps": 5.0}, "args": {}})
+    _write(tmp_path, "perception_stepped_cpu_20260101-000001.json", {"report": {"device": "cpu"}, "args": {}})
+    named, old = sorted(reports.perception_rows(tmp_path), key=lambda r: r["weights"] is None)
+    assert (named["weights"], named["imgsz"], named["working_fps"]) == ("a.pt", 640, 5.0)
+    assert old["weights"] is None and old["imgsz"] is None and old["working_fps"] is None
 
 
 def test_a_run_that_has_stored_nothing_yet_starts_at_its_configured_scene_start(tmp_path, repo):

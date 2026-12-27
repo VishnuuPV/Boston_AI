@@ -1,25 +1,34 @@
-// GSAP motion with one rule: never animate a measured number (no count-up), only entrances of whole cards.
-// Off under prefers-reduced-motion and in Projector mode.
+// GSAP motion. Two rules: a measured number is never animated (no count-up), and content is visible by default, so an
+// animation that does not run hides nothing. Everything here is off under prefers-reduced-motion.
+// Page changes, pop-ups and side panels move in CSS (styles/app.css); this file holds the motion that needs a sequence.
 import { useLayoutEffect, type RefObject } from "react";
 import gsap from "gsap";
+import { DrawSVGPlugin } from "gsap/DrawSVGPlugin";
 
-export const reducedMotion = () =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.classList.contains("projector");
+gsap.registerPlugin(DrawSVGPlugin);
+gsap.ticker.lagSmoothing(0); // follow the clock: after a stall an animation jumps to where it should be, it does not crawl
 
-/** Stagger the direct children marked [data-reveal] inside `ref` when `key` changes. */
-export function useReveal(ref: RefObject<HTMLElement | null>, key: unknown) {
+export const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** The line map draws itself once, in the order an event travels: fast line, interchange, slow line. */
+export function useDrawOn(ref: RefObject<SVGSVGElement | null>, ready: boolean) {
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || reducedMotion()) return;
-    const items = el.querySelectorAll<HTMLElement>("[data-reveal]");
-    if (!items.length) return;
-    const tween = gsap.fromTo(items, { autoAlpha: 0, y: 8 },
-      { autoAlpha: 1, y: 0, duration: 0.2, stagger: 0.03, ease: "power1.out", clearProps: "transform,opacity,visibility" });
-    return () => { tween.kill(); };
-  }, [ref, key]);
+    if (!el || !ready || reducedMotion()) return;
+    const ctx = gsap.context(() => {
+      const st = gsap.utils.toArray<SVGElement>(".lm-station circle");
+      gsap.timeline({ defaults: { ease: "none" } })
+        .from(".lm-line.fast", { drawSVG: "0%", duration: 0.3 })
+        .from(".lm-line.slow", { drawSVG: "0%", duration: 0.45 })
+        .from(st, { scale: 0.4, transformOrigin: "50% 50%", duration: 0.22, stagger: 0.12, ease: "power3.out" }, 0.05);
+    }, el);
+    return () => ctx.revert();
+  }, [ref, ready]);
 }
 
-export function slideIn(el: HTMLElement | null) {
-  if (!el || reducedMotion()) return;
-  gsap.fromTo(el, { x: 24, autoAlpha: 0 }, { x: 0, autoAlpha: 1, duration: 0.2, ease: "power1.out" });
+/** The tour's outline glides from one element to the next, so the eye follows it. The first placement is immediate. */
+export function glide(el: HTMLElement | null, to: { left: number; top: number; width: number; height: number }) {
+  if (!el) return;
+  const placed = el.style.width !== "";
+  gsap.to(el, { ...to, duration: placed && !reducedMotion() ? 0.45 : 0, ease: "power3.out", overwrite: true });
 }

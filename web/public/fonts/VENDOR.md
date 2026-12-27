@@ -1,22 +1,19 @@
 # Fonts (offline; no runtime download)
 
-Approved by the owner 2026-12-08 (Review Phase 2 Step 4: Inter, JetBrains Mono). Press Start 2P (Step 4b) was
-removed in Step 7 with the formal redesign (D-067).
-Fetched once from npm (Fontsource 5.3.1), files copied as-is. GSAP now comes from npm (`web/package.json`,
-`gsap@3.15.x`, GreenSock Standard "no charge" licence) and is bundled into the build; Orbitron was dropped in Step 4b.
+Overpass and Overpass Mono, approved by the owner 2026-12-27 (Step 8, D-069). They replace Inter and JetBrains Mono.
+Fetched once from npm (Fontsource 6.0.1); the five Latin files the app uses are copied as-is. Earlier fonts are in git history.
+GSAP comes from npm (`web/package.json`, GreenSock Standard "no charge" licence) and is bundled into the build.
 
 | file | package | licence |
 |---|---|---|
-| `inter-latin-{400,500,600,700}-normal.woff2` | `@fontsource/inter@5.3.1` | SIL OFL 1.1, `OFL-Inter.txt` |
-| `jetbrains-mono-latin-{400,500,700}-normal.woff2` | `@fontsource/jetbrains-mono@5.3.1` | SIL OFL 1.1, `OFL-JetBrainsMono.txt` |
+| `overpass-latin-{400,600,800}-normal.woff2` | `@fontsource/overpass@6.0.1` | SIL OFL 1.1, `OFL-Overpass.txt` |
+| `overpass-mono-latin-{400,600}-normal.woff2` | `@fontsource/overpass-mono@6.0.1` | SIL OFL 1.1, `OFL-OverpassMono.txt` |
 
 SHA-256:
 ```
-8909904ab6c872eb994093482a88a28eca2cd95912d7b6fecd72103b0dc07edc  inter-latin-400-normal.woff2
-f3779f1efccc4bdcdf9c0a02ab95bf6bd092ed09c48c08cedc725889edd1d19f  inter-latin-500-normal.woff2
-f9a06e79cd3a2a20951c0f0e28f66dd0e6d3fda73911d640a2125c8fcb78f21a  inter-latin-600-normal.woff2
-6f56409fd3d64bb85f7d070bce20749db2d66b6d63cec586cc22d1c761be2491  inter-latin-700-normal.woff2
-14425ba9c695763c1547f48a206b7aa60350a33ae23de09f0407877f3fcd89eb  jetbrains-mono-latin-400-normal.woff2
-cb182feeed4d798ff6961d3c79f7026279448fca0676438aaecb21f3fc39553a  jetbrains-mono-latin-500-normal.woff2
-d0d4e818808f2a0ba39b2b09d1989366f63494e295f003c7ef436697378507e8  jetbrains-mono-latin-700-normal.woff2
+fe38da424d67715bdc31ab7486decf86d0c84bf37089cbd070ce2a028c69ae82  overpass-latin-400-normal.woff2
+4c0a6833d2b05e7996a0c0faa222b201b68525cd7b838ef066b519b23709169e  overpass-latin-600-normal.woff2
+76a7959d2e62c943c6b66b07939856a290003301baf03dcb2a71d5be674b23eb  overpass-latin-800-normal.woff2
+48ecac94857bcd88fb67e07b5043279423cba8ea8af96e363563f9834a8a0fad  overpass-mono-latin-400-normal.woff2
+ce7ecace9b99adf4a993ade1e002c55c7f947157d6fd7a142b763e7685b9e7d9  overpass-mono-latin-600-normal.woff2
 ```

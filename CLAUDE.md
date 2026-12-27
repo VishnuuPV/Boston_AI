@@ -55,6 +55,7 @@ Read `docs/PROGRESS.md` first, then `docs/DECISIONS.md`, `docs/TESTING.md` and `
 - Core: Python 3.12, OpenCV, YOLOE-11s with a baked vocabulary (Ultralytics; D-065, `yolo11n.pt` stays selectable), ByteTrack, asyncio, Pydantic, Ollama, Gemini, SQLite.
 - Front end (D-059): React + TypeScript + Vite in `web/`, served with its read-only JSON API by Starlette/uvicorn (`server/`). Streamlit and Plotly were removed (D-060).
 - Charts: hand-built SVG components (`web/src/charts/`). Motion: GSAP from npm. Fonts are vendored in `web/public/fonts/` (no CDN).
+- Look: transit signage (D-069). Blue means the fast loop and plum the slow loop, and nothing else. Explanations go in `web/src/lib/explain/` and open in a pop-up; honesty labels stay on the page.
 - No Kafka, Redis, vector database or Kubernetes. Ask before adding anything outside the stack.
 - Platform choices go in config, not code. Example: `VS_DETECTOR_DEVICE=cpu|mps|cuda`.
 - Keep Windows working.
